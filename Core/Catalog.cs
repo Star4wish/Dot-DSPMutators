@@ -1,0 +1,118 @@
+// 因子总表（对应设计文档 §5.1 Core/MutatorRegistry.cs）。
+//
+// 0.2.0 实际接入 18 条：黑雾 6 条（按进化等级解锁）+ 伊卡洛斯 12 条（每 3 级三选一）。
+// 完整设计为 40 条（docs/突变因子清单.csv）；未接入的条目只保留在文档与 Name 表中。
+// P06 潮汐锁定在文档中标注为「可选草案」，由配置 Draft/AllowDraftP06 控制是否进入奖励池。
+
+using System;
+using System.Collections.Concurrent;
+using System.Collections.Generic;
+using System.IO;
+using System.Linq;
+using System.Reflection;
+using System.Reflection.Emit;
+using System.Runtime.CompilerServices;
+using System.Security.Cryptography;
+using System.Threading;
+using BepInEx;
+using BepInEx.Bootstrap;
+using BepInEx.Configuration;
+using HarmonyLib;
+using UnityEngine;
+using UnityEngine.EventSystems;
+using UnityEngine.UI;
+
+namespace DSPMutators
+{
+	internal static class Catalog
+	{
+		internal sealed class Factor
+		{
+			internal readonly string Id;
+
+			internal readonly string Description;
+
+			internal readonly int FogLevel;
+
+			internal string Name => Names[Id];
+
+			internal Factor(string id, string description, int fogLevel = 0)
+			{
+				Id = id;
+				Description = description;
+				FogLevel = fogLevel;
+			}
+		}
+
+		internal static readonly Factor[] Fog = new Factor[6]
+		{
+			new Factor("C15", "移速 +50%，攻击间隔缩短 20%，新进入战斗的单位生命 -20%。", 1),
+			new Factor("C06", "单位被击毁后在 2 米内自爆，伤害为最大生命的 30%。", 5),
+			new Factor("C10", "黑雾武器射程 +50%，索敌距离 +100%。", 5),
+			new Factor("C04", "首次非致命受伤获得 5 秒护盾，吸收 100 + 等级 × 50 的伤害。", 10),
+			new Factor("C19", "隐藏原版黑雾威胁和袭击方向提示。", 10),
+			new Factor("R03", "黑雾威胁增量与进化经验 ×3。", 15)
+		};
+
+		internal static readonly Factor[] Icarus = new Factor[12]
+		{
+			new Factor("E01", "矿脉采集速度减半，每 5 游戏分钟投放装有 3–5 种资源的补给舱。"),
+			new Factor("L01", "航速减半，航程能耗 ×2，物流塔充电功率 ×2。"),
+			new Factor("L02", "发电容量 +50%，每 10 游戏分钟有一颗行星的电网断供 30 秒。"),
+			new Factor("L03", "燃料机容量 ×2，相同发电量的燃料消耗 ×2。"),
+			new Factor("M01", "星图隐藏未到访星系的详情。"),
+			new Factor("M02", "炮塔和机甲的武器射程缩短，炮塔索敌距离减半。"),
+			new Factor("M03", "机甲能量上限 ×2，自身发电与护盾恢复速度降低。"),
+			new Factor("M05", "机甲和建筑对黑雾的伤害 ×2，受到黑雾的伤害也 ×2。"),
+			new Factor("P02", "光伏发电归零，本地行星呈现永夜。"),
+			new Factor("P07", "光伏与射线接收器容量 ×2，游戏中每 45 分钟触发 30 秒耀斑。"),
+			new Factor("R05", "每 2 游戏分钟在附近投放装有 1–3 种资源的补给舱。"),
+			new Factor("P06", "行星自转周期 ×3，公转周期 ×2。")
+		};
+
+		internal static readonly Dictionary<string, string> Names = new Dictionary<string, string>
+		{
+			["E01"] = "贫矿协议",
+			["E02"] = "结晶壁垒",
+			["E04"] = "矿脉嬗变",
+			["L01"] = "物流迟滞",
+			["L02"] = "电网超频",
+			["L03"] = "燃料饥荒",
+			["L05"] = "仓储税",
+			["C01"] = "前置空降",
+			["C02"] = "战场重组",
+			["C03"] = "亡语复仇",
+			["C04"] = "相位屏障",
+			["C05"] = "电子瘟疫",
+			["C06"] = "临界自爆",
+			["C07"] = "适应装甲",
+			["C08"] = "风暴英雄",
+			["C09"] = "黑雾复生",
+			["C10"] = "超视距",
+			["C11"] = "弹幕封锁",
+			["C12"] = "殉爆协议",
+			["C13"] = "结构反击",
+			["C14"] = "焦土政策",
+			["C15"] = "超频突袭",
+			["C16"] = "黑雾进化",
+			["C17"] = "虚空复生者",
+			["C18"] = "空间裂隙",
+			["C19"] = "隐匿行军",
+			["P02"] = "永夜",
+			["P04"] = "天基轰击",
+			["P06"] = "潮汐锁定",
+			["P07"] = "恒星耀斑",
+			["M01"] = "星图迷雾",
+			["M02"] = "短视",
+			["M03"] = "机甲过载",
+			["M05"] = "双刃剑",
+			["M06"] = "震荡攻击",
+			["R03"] = "时间压力",
+			["R04"] = "黑雾馈赠",
+			["R05"] = "轨道补给",
+			["R06"] = "混沌协议",
+			["R07"] = "强行征用"
+		};
+
+	}
+}

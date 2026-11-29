@@ -1,0 +1,9 @@
+{
+  "name": "DSPMutators",
+  "version_number": "0.2.0",
+  "website_url": "",
+  "description": "戴森球计划突变因子。黑雾分级解锁、伊卡洛斯三选一、经验环与补给舱。适配游戏 0.10.35.29151。",
+  "dependencies": [
+    "xiaoye97-BepInEx-5.4.17"
+  ]
+}
