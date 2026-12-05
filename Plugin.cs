@@ -25,7 +25,7 @@ using UnityEngine.UI;
 namespace DSPMutators
 {
 	[BepInDependency("org.LoShin.GenesisBook", BepInDependency.DependencyFlags.SoftDependency)]
-	[BepInPlugin("dot.dsp.mutators", "DSP 突变因子", "0.2.0")]
+	[BepInPlugin("dot.dsp.mutators", "DSP 突变因子", "0.3.0")]
 	public sealed class Plugin : BaseUnityPlugin
 	{
 		public const string Id = "dot.dsp.mutators";

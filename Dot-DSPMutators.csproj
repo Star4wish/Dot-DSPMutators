@@ -1,7 +1,7 @@
 <Project Sdk="Microsoft.NET.Sdk">
 
   <!--
-    DSP 突变因子（DSPMutators）0.2.0 —— 源码重建工程。
+    DSP 突变因子（DSPMutators）0.3.0 —— 源码重建工程（0.2.0 反编译还原 + 后续 22 条因子开发）。
 
     目标框架 net472 / 引用游戏程序集 + BepInEx 5.4.17 + HarmonyX 2.5.5，
     与 0.2.0 已发布 DLL 的 AssemblyReference 完全一致（mscorlib 4.0.0.0、System.Core 4.0.0.0、
@@ -12,7 +12,7 @@
     <TargetFramework>net472</TargetFramework>
     <AssemblyName>DSPMutators</AssemblyName>
     <RootNamespace>DSPMutators</RootNamespace>
-    <Version>0.2.0</Version>
+    <Version>0.3.0</Version>
 
     <LangVersion>latest</LangVersion>
     <Nullable>disable</Nullable>

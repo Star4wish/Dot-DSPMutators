@@ -1,8 +1,8 @@
 {
   "name": "DSPMutators",
-  "version_number": "0.2.0",
-  "website_url": "",
-  "description": "戴森球计划突变因子。黑雾分级解锁、伊卡洛斯三选一、经验环与补给舱。适配游戏 0.10.35.29151。",
+  "version_number": "0.3.0",
+  "website_url": "https://github.com/Star4wish/Dot-DSPMutators",
+  "description": "戴森球计划突变因子。40 条词条：黑雾按等级解锁 22 条，伊卡洛斯每 3 级三选一 18 条，含补给舱与货舱。适配游戏 0.10.35.29462。",
   "dependencies": [
     "xiaoye97-BepInEx-5.4.17"
   ]
