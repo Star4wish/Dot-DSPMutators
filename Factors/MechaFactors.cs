@@ -245,5 +245,79 @@ namespace DSPMutators
 			value.active.Clear();
 		}
 
+		// ===== M06 震荡攻击 =====
+		// 伊卡洛斯被敌方攻击命中时，移动参数（walkPower / walkSpeed / jumpSpeed）临时压低到 30%，0.1 秒后还原。
+		// 实现依据：这三个字段只在建机甲/读档时赋值（Mecha.FreeMode），运行期不会重算，因此可以安全地临时缩放。
+		private const long ShockSlowTicks = 6L;
+
+		private const double ShockSlowFactor = 0.3;
+
+		private static bool shockSlowActive;
+
+		private static long shockSlowUntil = -1L;
+
+		private static double shockSavedWalkPower;
+
+		private static float shockSavedWalkSpeed;
+
+		private static float shockSavedJumpSpeed;
+
+		private static void InstallShockSlow(Harmony h)
+		{
+			Prefix(h, typeof(SkillSystem), "DamageObject", "ShockSlow", typeof(int), typeof(int), Target, Target);
+			Postfix(h, typeof(GameLogic), "LogicFrame", "RestoreShockSlow");
+		}
+
+		private static void ShockSlow(ref SkillTarget target)
+		{
+			if ((int)target.type != 15)
+			{
+				return;
+			}
+			Player mainPlayer = GameMain.mainPlayer;
+			if (mainPlayer == null || !mainPlayer.isAlive || mainPlayer.sailing)
+			{
+				return;
+			}
+			Mecha mecha = mainPlayer.mecha;
+			if (mecha == null)
+			{
+				return;
+			}
+			if (!shockSlowActive)
+			{
+				shockSlowActive = true;
+				shockSavedWalkPower = mecha.walkPower;
+				shockSavedWalkSpeed = mecha.walkSpeed;
+				shockSavedJumpSpeed = mecha.jumpSpeed;
+				mecha.walkPower *= ShockSlowFactor;
+				mecha.walkSpeed = (float)((double)mecha.walkSpeed * ShockSlowFactor);
+				mecha.jumpSpeed = (float)((double)mecha.jumpSpeed * ShockSlowFactor);
+			}
+			shockSlowUntil = GameMain.gameTick + ShockSlowTicks;
+		}
+
+		private static void RestoreShockSlow()
+		{
+			if (!shockSlowActive)
+			{
+				return;
+			}
+			Player mainPlayer = GameMain.mainPlayer;
+			if (mainPlayer == null || GameMain.gameTick < shockSlowUntil)
+			{
+				return;
+			}
+			Mecha mecha = mainPlayer.mecha;
+			if (mecha != null)
+			{
+				mecha.walkPower = shockSavedWalkPower;
+				mecha.walkSpeed = shockSavedWalkSpeed;
+				mecha.jumpSpeed = shockSavedJumpSpeed;
+			}
+			shockSlowActive = false;
+			shockSlowUntil = -1L;
+		}
+
 	}
 }

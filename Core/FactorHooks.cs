@@ -87,7 +87,9 @@ namespace DSPMutators
 			["C09"] = InstallRevive,
 			["P04"] = InstallOrbitalBarrage,
 			["C01"] = InstallParatroops,
-			["C02"] = InstallRebirth
+			["C02"] = InstallRebirth,
+			["C05"] = InstallPlague,
+			["M06"] = InstallShockSlow
 		};
 
 		private static readonly Type Self = typeof(FactorHooks);

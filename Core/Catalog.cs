@@ -44,7 +44,7 @@ namespace DSPMutators
 			}
 		}
 
-		internal static readonly Factor[] Fog = new Factor[11]
+		internal static readonly Factor[] Fog = new Factor[12]
 		{
 			new Factor("C15", "移速 +50%，攻击间隔缩短 20%，新进入战斗的单位生命 -20%。", 1),
 			new Factor("C06", "单位被击毁后在 2 米内自爆，伤害为最大生命的 30%。", 5),
@@ -56,10 +56,11 @@ namespace DSPMutators
 			new Factor("C12", "黑雾基地被摧毁时核爆：3 秒预警后 30 米内建筑受到 2000 伤害。", 8),
 			new Factor("C09", "黑雾单位被击毁时以满血复活一次（黑雾基地本体除外）。", 20),
 			new Factor("C02", "黑雾单位死亡后在残骸附近孵化 2 只科技等级更低的地面单位（每 tick 有生成预算）。", 22),
-			new Factor("C01", "每 10 游戏分钟向矿区空降 4–8 个地面黑雾单位，提前 30 秒预警，同时最多 3 波。", 25)
+			new Factor("C01", "每 10 游戏分钟向矿区空降 4–8 个地面黑雾单位，提前 30 秒预警，同时最多 3 波。", 25),
+			new Factor("C05", "33% 黑雾携带电子瘟疫：死亡时感染 15 米内最多 3 个建筑或机甲，每秒损失 1% 最大生命，持续 150 秒，可刷新不叠加。", 30)
 		};
 
-		internal static readonly Factor[] Icarus = new Factor[15]
+		internal static readonly Factor[] Icarus = new Factor[16]
 		{
 			new Factor("E01", "矿脉采集速度减半，每 5 游戏分钟投放装有 3–5 种资源的补给舱。"),
 			new Factor("L01", "航速减半，航程能耗 ×2，物流塔充电功率 ×2。"),
@@ -75,7 +76,8 @@ namespace DSPMutators
 			new Factor("P06", "行星自转周期 ×3，公转周期 ×2。"),
 			new Factor("E04", "每 30 游戏分钟随机一处有矿机的矿簇产物变为同级另一种资源，持续 10 分钟；矿机产物随之切换。"),
 			new Factor("L05", "仓库、储液罐等无耗电仓储每座额外耗电 1 MW；缺电时按原版电网逻辑停机。"),
-			new Factor("P04", "每 80 秒 3 轮 × 3 发天基打击，围绕机甲 5 米范围；行星护盾有能量时优先承伤。")
+			new Factor("P04", "每 80 秒 3 轮 × 3 发天基打击，围绕机甲 5 米范围；行星护盾有能量时优先承伤。"),
+			new Factor("M06", "伊卡洛斯被敌方攻击命中时，移动速度短暂降低（0.1 秒）。")
 		};
 
 		internal static readonly Dictionary<string, string> Names = new Dictionary<string, string>

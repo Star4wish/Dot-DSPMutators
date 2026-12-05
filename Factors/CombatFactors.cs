@@ -1025,5 +1025,155 @@ namespace DSPMutators
 			return true;
 		}
 
+		// ===== C05 电子瘟疫 =====
+		// 约 33% 的黑雾单位是携带者；携带者被击毁时，感染 15 米内最多 3 个建筑或机甲。
+		// 感染每秒损失 1% 最大生命，持续 150 秒；不叠加，重复感染只刷新持续时间。
+		private const int PlagueDurationTicks = 9000;
+
+		private const float PlagueRadiusSqr = 225f;
+
+		private const int PlagueMaxTargets = 3;
+
+		private sealed class PlagueSite
+		{
+			internal int entityId;
+
+			internal long expires;
+		}
+
+		private static readonly ConditionalWeakTable<PlanetFactory, Dictionary<int, PlagueSite>> PlagueBuildings = new ConditionalWeakTable<PlanetFactory, Dictionary<int, PlagueSite>>();
+
+		private static long plagueMechaExpires = -1L;
+
+		private static void InstallPlague(Harmony h)
+		{
+			Prefix(h, typeof(PlanetFactory), "KillEnemyFinally", "QueuePlague", typeof(int), typeof(CombatStat).MakeByRefType());
+			Postfix(h, typeof(GameLogic), "LogicFrame", "ApplyPlague");
+		}
+
+		private static void QueuePlague(PlanetFactory __instance, int enemyId, ref CombatStat combatStat)
+		{
+			if (enemyId <= 0 || enemyId >= __instance.enemyPool.Length)
+			{
+				return;
+			}
+			ref EnemyData reference = ref __instance.enemyPool[enemyId];
+			if (reference.id != enemyId || reference.dfGBaseId != 0)
+			{
+				return;
+			}
+			if ((uint)(enemyId * 2654435761u) % 100u >= 33u)
+			{
+				return;
+			}
+			Vector3 site = reference.pos;
+			long expires = GameMain.gameTick + PlagueDurationTicks;
+			Dictionary<int, PlagueSite> dictionary = PlagueBuildings.GetOrCreateValue(__instance);
+			int[] entities = null;
+			int count = 1;
+			int num = 0;
+			int cursor;
+			do
+			{
+				cursor = count;
+				int num2 = __instance.GetEntitiesInArea(site, 15f, ref entities, ref count, false);
+				for (int i = 0; i < num2; i++)
+				{
+					if (num >= PlagueMaxTargets)
+					{
+						break;
+					}
+					int num3 = entities[i];
+					if (num3 <= 0 || num3 >= __instance.entityPool.Length || __instance.entityPool[num3].id != num3 || __instance.entityPool[num3].combatStatId <= 0)
+					{
+						continue;
+					}
+					Vector3 vector = __instance.entityPool[num3].pos - site;
+					if (vector.sqrMagnitude <= PlagueRadiusSqr)
+					{
+						PlagueSite plagueSite = new PlagueSite();
+						plagueSite.entityId = num3;
+						plagueSite.expires = expires;
+						dictionary[num3] = plagueSite;
+						num++;
+					}
+				}
+			}
+			while (count > cursor && count < __instance.entityCursor && num < PlagueMaxTargets);
+			Player mainPlayer = __instance.gameData?.mainPlayer;
+			if (num < PlagueMaxTargets && mainPlayer != null && mainPlayer.factory == __instance && mainPlayer.isAlive && (mainPlayer.position - site).sqrMagnitude <= PlagueRadiusSqr)
+			{
+				plagueMechaExpires = expires;
+			}
+			if (LogEvents)
+			{
+				Plugin.Report("C05 电子瘟疫：携带者死亡，感染 " + num + " 个建筑" + ((plagueMechaExpires == expires) ? " + 机甲" : ""));
+			}
+		}
+
+		private static void ApplyPlague()
+		{
+			GameData data = GameMain.data;
+			if (data == null || DSPGame.IsMenuDemo || GameMain.isPaused)
+			{
+				return;
+			}
+			long tick = GameMain.gameTick;
+			if (plagueMechaExpires > 0L)
+			{
+				Player mainPlayer = data.mainPlayer;
+				if (tick >= plagueMechaExpires || mainPlayer == null || !mainPlayer.isAlive)
+				{
+					plagueMechaExpires = -1L;
+				}
+				else if (tick % 60L == 0L)
+				{
+					mainPlayer.mecha.TakeDamage(Math.Max(1, mainPlayer.mecha.hpMax / 100));
+				}
+			}
+			if (data.factories == null || tick % 60L != 0L)
+			{
+				return;
+			}
+			for (int i = 0; i < data.factoryCount; i++)
+			{
+				PlanetFactory factory = data.factories[i];
+				if (factory == null || factory.entityPool == null)
+				{
+					continue;
+				}
+				Dictionary<int, PlagueSite> dictionary;
+				if (!PlagueBuildings.TryGetValue(factory, out dictionary))
+				{
+					continue;
+				}
+				List<int> list = null;
+				foreach (KeyValuePair<int, PlagueSite> item in dictionary)
+				{
+					int key = item.Key;
+					PlagueSite value = item.Value;
+					bool flag = key > 0 && key < factory.entityPool.Length && factory.entityPool[key].id == key;
+					if (!flag || tick >= value.expires)
+					{
+						if (list == null)
+						{
+							list = new List<int>();
+						}
+						list.Add(key);
+						continue;
+					}
+					int damage = Math.Max(1, SkillSystem.HpMaxByModelIndex[factory.entityPool[key].modelIndex] / 100);
+					DamageBuilding(factory, key, damage);
+				}
+				if (list != null)
+				{
+					foreach (int item2 in list)
+					{
+						dictionary.Remove(item2);
+					}
+				}
+			}
+		}
+
 	}
 }
