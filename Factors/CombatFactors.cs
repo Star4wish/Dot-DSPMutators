@@ -1255,5 +1255,379 @@ namespace DSPMutators
 			return maxGroundForce;
 		}
 
+		// ===== C18 空间裂隙 =====
+		// 每 8 游戏分钟生成 1–2 个裂隙（上限 4），裂隙存活期间每 30 秒在周围刷 2 个地面单位；摧毁后停止。
+		// 裂隙用「地面建筑类」黑雾原型承载（没有现成的裂隙原型）；HP 沿用原型数值，见 DEVLOG 偏差说明。
+		private sealed class Rift
+		{
+			internal GameData game;
+
+			internal PlanetFactory factory;
+
+			internal int enemyId;
+
+			internal long nextSpawn;
+		}
+
+		private static readonly List<Rift> Rifts = new List<Rift>();
+
+		private static long nextRiftTick;
+
+		private static void InstallRift(Harmony h)
+		{
+			Postfix(h, typeof(GameLogic), "LogicFrame", "ApplyRifts");
+			Prefix(h, typeof(PlanetFactory), "KillEnemyFinally", "ForgetRift", typeof(int), typeof(CombatStat).MakeByRefType());
+		}
+
+		private static void ForgetRift(PlanetFactory __instance, int enemyId, ref CombatStat combatStat)
+		{
+			for (int i = Rifts.Count - 1; i >= 0; i--)
+			{
+				if (Rifts[i].factory == __instance && Rifts[i].enemyId == enemyId)
+				{
+					Rifts.RemoveAt(i);
+					if (LogEvents)
+					{
+						Plugin.Report("C18 空间裂隙：一个裂隙被摧毁");
+					}
+				}
+			}
+		}
+
+		private static void ApplyRifts()
+		{
+			GameData data = GameMain.data;
+			if (data == null || DSPGame.IsMenuDemo || GameMain.isPaused)
+			{
+				return;
+			}
+			long tick = GameMain.gameTick;
+			long num = (long)(28800f * EventScale);
+			if (num < 120L)
+			{
+				num = 120L;
+			}
+			if (nextRiftTick <= 0L)
+			{
+				nextRiftTick = tick + num;
+			}
+			if (tick >= nextRiftTick)
+			{
+				nextRiftTick = tick + num;
+				TrySpawnRifts(data, tick);
+			}
+			for (int i = Rifts.Count - 1; i >= 0; i--)
+			{
+				Rift rift = Rifts[i];
+				PlanetFactory factory = rift.factory;
+				if (rift.game != data || factory == null || !IsEnemyAlive(factory, rift.enemyId))
+				{
+					Rifts.RemoveAt(i);
+					continue;
+				}
+				if (tick >= rift.nextSpawn)
+				{
+					rift.nextSpawn = tick + (long)(1800f * EventScale);
+					Rifts[i] = rift;
+					int baseId = FirstBaseId(factory);
+					if (baseId > 0)
+					{
+						Vector3 site = factory.enemyPool[rift.enemyId].pos;
+						SpawnUnitsAround(factory, baseId, site, 2, 5f, 0);
+					}
+				}
+			}
+		}
+
+		private static void TrySpawnRifts(GameData data, long tick)
+		{
+			PlanetFactory factory = data.localPlanet?.factory;
+			if (factory == null || Rifts.Count >= 4)
+			{
+				return;
+			}
+			int baseId = FirstBaseId(factory);
+			if (baseId <= 0)
+			{
+				return;
+			}
+			System.Random random = new System.Random((int)tick ^ factory.planetId ^ 0x52494654);
+			int num = 1 + random.Next(2);
+			for (int i = 0; i < num && Rifts.Count < 4; i++)
+			{
+				int protoId = PickGroundBuildingProto(random);
+				if (protoId <= 0)
+				{
+					continue;
+				}
+				Vector3 site = RandomSiteNearBase(factory, baseId, random);
+				if (!TrySnapGround(factory, site, out var site2))
+				{
+					continue;
+				}
+				int num2 = 0;
+				try
+				{
+					num2 = factory.CreateEnemyFinal(protoId, baseId, 0, site2, Quaternion.identity, Vector3.zero);
+				}
+				catch (Exception ex)
+				{
+					Plugin.Warn("C18 空间裂隙：生成失败 " + ex.GetType().Name + " " + ex.Message);
+				}
+				if (num2 > 0)
+				{
+					Rifts.Add(new Rift
+					{
+						game = data,
+						factory = factory,
+						enemyId = num2,
+						nextSpawn = tick + (long)(1800f * EventScale)
+					});
+				}
+			}
+			if (LogEvents)
+			{
+				Plugin.Report("C18 空间裂隙：当前裂隙数 " + Rifts.Count);
+			}
+		}
+
+		// ===== C17 虚空复生者 =====
+		// 每 55 秒生成 1 个复生者（上限 3）；复生者每 55 秒复活 30 米内最近的黑雾尸体（只在最近 20 条记录里找）。
+		private sealed class Reviver
+		{
+			internal GameData game;
+
+			internal PlanetFactory factory;
+
+			internal int enemyId;
+
+			internal long nextRevive;
+		}
+
+		private struct DeathRecord
+		{
+			internal PlanetFactory factory;
+
+			internal Vector3 local;
+
+			internal int force;
+		}
+
+		private static readonly List<Reviver> Revivers = new List<Reviver>();
+
+		private static readonly LinkedList<DeathRecord> RecentDeaths = new LinkedList<DeathRecord>();
+
+		private static long nextReviverTick;
+
+		private static void InstallReviver(Harmony h)
+		{
+			Postfix(h, typeof(GameLogic), "LogicFrame", "ApplyRevivers");
+			Prefix(h, typeof(PlanetFactory), "KillEnemyFinally", "RememberDeath", typeof(int), typeof(CombatStat).MakeByRefType());
+		}
+
+		private static void RememberDeath(PlanetFactory __instance, int enemyId, ref CombatStat combatStat)
+		{
+			if (enemyId <= 0 || enemyId >= __instance.enemyPool.Length)
+			{
+				return;
+			}
+			ref EnemyData reference = ref __instance.enemyPool[enemyId];
+			if (reference.id != enemyId || reference.dfGBaseId != 0 || reference.unitId <= 0)
+			{
+				return;
+			}
+			EnemyProto enemyProto = ((ProtoSet<EnemyProto>)(object)LDB.enemies).Select(reference.protoId);
+			if (enemyProto == null || enemyProto.IsSpace || enemyProto.IsBuilding)
+			{
+				return;
+			}
+			if (RecentDeaths.Count >= 20)
+			{
+				RecentDeaths.RemoveFirst();
+			}
+			RecentDeaths.AddLast(new DeathRecord
+			{
+				factory = __instance,
+				local = reference.pos,
+				force = enemyProto.ForceID
+			});
+		}
+
+		private static void ApplyRevivers()
+		{
+			GameData data = GameMain.data;
+			if (data == null || DSPGame.IsMenuDemo || GameMain.isPaused)
+			{
+				return;
+			}
+			long tick = GameMain.gameTick;
+			long num = (long)(3300f * EventScale);
+			if (num < 120L)
+			{
+				num = 120L;
+			}
+			if (nextReviverTick <= 0L)
+			{
+				nextReviverTick = tick + num;
+			}
+			if (tick >= nextReviverTick)
+			{
+				nextReviverTick = tick + num;
+				TrySpawnReviver(data, tick);
+			}
+			for (int i = Revivers.Count - 1; i >= 0; i--)
+			{
+				Reviver reviver = Revivers[i];
+				PlanetFactory factory = reviver.factory;
+				if (reviver.game != data || factory == null || !IsEnemyAlive(factory, reviver.enemyId))
+				{
+					Revivers.RemoveAt(i);
+					continue;
+				}
+				if (tick < reviver.nextRevive)
+				{
+					continue;
+				}
+				reviver.nextRevive = tick + (long)(3300f * EventScale);
+				Revivers[i] = reviver;
+				int baseId = FirstBaseId(factory);
+				if (baseId <= 0)
+				{
+					continue;
+				}
+				Vector3 vector = factory.enemyPool[reviver.enemyId].pos;
+				LinkedListNode<DeathRecord> linkedListNode = null;
+				for (LinkedListNode<DeathRecord> linkedListNode2 = RecentDeaths.First; linkedListNode2 != null; linkedListNode2 = linkedListNode2.Next)
+				{
+					if (linkedListNode2.Value.factory == factory && (linkedListNode2.Value.local - vector).sqrMagnitude <= 900f)
+					{
+						linkedListNode = linkedListNode2;
+						break;
+					}
+				}
+				if (linkedListNode == null)
+				{
+					continue;
+				}
+				Vector3 local = linkedListNode.Value.local;
+				int force = linkedListNode.Value.force;
+				RecentDeaths.Remove(linkedListNode);
+				SpawnUnitsAround(factory, baseId, local, 1, 3f, force);
+			}
+		}
+
+		private static void TrySpawnReviver(GameData data, long tick)
+		{
+			PlanetFactory factory = data.localPlanet?.factory;
+			if (factory == null || Revivers.Count >= 3)
+			{
+				return;
+			}
+			int baseId = FirstBaseId(factory);
+			if (baseId <= 0)
+			{
+				return;
+			}
+			System.Random random = new System.Random((int)tick ^ factory.planetId ^ 0x524556);
+			Vector3 site = RandomSiteNearBase(factory, baseId, random);
+			if (!TrySnapGround(factory, site, out var site2))
+			{
+				return;
+			}
+			int protoId = PickGroundProto(random, MaxGroundForce() + 1);
+			if (protoId <= 0)
+			{
+				return;
+			}
+			int num = 0;
+			try
+			{
+				num = factory.CreateEnemyFinal(protoId, baseId, 0, site2, Quaternion.identity, Vector3.zero);
+			}
+			catch (Exception ex)
+			{
+				Plugin.Warn("C17 虚空复生者：生成失败 " + ex.GetType().Name + " " + ex.Message);
+			}
+			if (num > 0)
+			{
+				Revivers.Add(new Reviver
+				{
+					game = data,
+					factory = factory,
+					enemyId = num,
+					nextRevive = tick + (long)(3300f * EventScale)
+				});
+			}
+			if (LogEvents)
+			{
+				Plugin.Report("C17 虚空复生者：当前复生者数 " + Revivers.Count);
+			}
+		}
+
+		private static bool IsEnemyAlive(PlanetFactory factory, int enemyId)
+		{
+			return enemyId > 0 && enemyId < factory.enemyPool.Length && factory.enemyPool[enemyId].id == enemyId;
+		}
+
+		private static void SpawnUnitsAround(PlanetFactory factory, int baseId, Vector3 center, int count, float radius, int forceLimit)
+		{
+			System.Random random = new System.Random((int)GameMain.gameTick ^ center.GetHashCode());
+			for (int i = 0; i < count; i++)
+			{
+				int protoId = PickGroundProto(random, forceLimit);
+				if (protoId <= 0)
+				{
+					return;
+				}
+				Vector3 vector = center + new Vector3((float)(random.NextDouble() - 0.5) * radius * 2f, 0f, (float)(random.NextDouble() - 0.5) * radius * 2f);
+				if (!TrySnapGround(factory, vector, out var site))
+				{
+					continue;
+				}
+				try
+				{
+					factory.CreateEnemyFinal(protoId, baseId, 0, site, Quaternion.identity, Vector3.zero);
+				}
+				catch (Exception ex)
+				{
+					Plugin.Warn("裂隙/复生者刷兵失败 " + ex.GetType().Name + " " + ex.Message);
+				}
+			}
+		}
+
+		private static Vector3 RandomSiteNearBase(PlanetFactory factory, int baseId, System.Random random)
+		{
+			DFGBaseComponent dFGBaseComponent = factory.enemySystem.bases.buffer[baseId];
+			if (dFGBaseComponent == null)
+			{
+				return Vector3.zero;
+			}
+			Vector3 vector = factory.enemyPool[dFGBaseComponent.enemyId].pos;
+			double num = random.NextDouble() * Math.PI * 2.0;
+			float num2 = 8f + (float)random.NextDouble() * 12f;
+			return vector + new Vector3((float)Math.Cos(num) * num2, 0f, (float)Math.Sin(num) * num2);
+		}
+
+		private static int PickGroundBuildingProto(System.Random random)
+		{
+			EnemyProto[] dataArray = ((ProtoSet<EnemyProto>)(object)LDB.enemies).dataArray;
+			int num = 0;
+			int num2 = 0;
+			for (int i = 0; i < dataArray.Length; i++)
+			{
+				EnemyProto enemyProto = dataArray[i];
+				if (enemyProto == null || enemyProto.IsSpace || !enemyProto.IsBuilding)
+				{
+					continue;
+				}
+				num2++;
+				if (random.Next(num2) == 0)
+				{
+					num = enemyProto.ID;
+				}
+			}
+			return num;
+		}
+
 	}
 }

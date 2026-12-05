@@ -91,7 +91,9 @@ namespace DSPMutators
 			["C05"] = InstallPlague,
 			["M06"] = InstallShockSlow,
 			["C07"] = InstallAdaptiveArmor,
-			["R04"] = InstallGift
+			["R04"] = InstallGift,
+			["C18"] = InstallRift,
+			["C17"] = InstallReviver
 		};
 
 		private static readonly Type Self = typeof(FactorHooks);

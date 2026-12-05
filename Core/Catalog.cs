@@ -44,7 +44,7 @@ namespace DSPMutators
 			}
 		}
 
-		internal static readonly Factor[] Fog = new Factor[13]
+		internal static readonly Factor[] Fog = new Factor[15]
 		{
 			new Factor("C15", "移速 +50%，攻击间隔缩短 20%，新进入战斗的单位生命 -20%。", 1),
 			new Factor("C06", "单位被击毁后在 2 米内自爆，伤害为最大生命的 30%。", 5),
@@ -58,7 +58,9 @@ namespace DSPMutators
 			new Factor("C02", "黑雾单位死亡后在残骸附近孵化 2 只科技等级更低的地面单位（每 tick 有生成预算）。", 22),
 			new Factor("C01", "每 10 游戏分钟向矿区空降 4–8 个地面黑雾单位，提前 30 秒预警，同时最多 3 波。", 25),
 			new Factor("C05", "33% 黑雾携带电子瘟疫：死亡时感染 15 米内最多 3 个建筑或机甲，每秒损失 1% 最大生命，持续 150 秒，可刷新不叠加。", 30),
-			new Factor("C07", "精英黑雾（ForceID 顶端一档）受伤时，若 12 米内有其他非精英单位，本次伤害只吃 10%。", 35)
+			new Factor("C07", "精英黑雾（ForceID 顶端一档）受伤时，若 12 米内有其他非精英单位，本次伤害只吃 10%。", 35),
+			new Factor("C17", "每 55 秒生成 1 个复生者（上限 3），复生者每 55 秒复活 30 米内最近的黑雾尸体。", 40),
+			new Factor("C18", "每 8 游戏分钟生成 1–2 个裂隙（上限 4），裂隙每 30 秒在周围刷 2 个黑雾单位，摧毁后停止。", 45)
 		};
 
 		internal static readonly Factor[] Icarus = new Factor[17]
