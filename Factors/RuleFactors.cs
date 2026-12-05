@@ -224,6 +224,43 @@ namespace DSPMutators
 			UIRealtimeTip.Popup("黑雾馈赠：货舱已落地，30 秒内右键拾取。", factory.vegePool[num].pos, true, 0);
 		}
 
+		// ===== R06 混沌协议 =====
+		// 每 10 游戏分钟随机卸下一个已挂载因子，换成另一个未挂载的因子。
+		// 文档标注为「周常专用」；本版没有周常入口，因此作为可选因子放进伊卡洛斯池。
+		private static long nextChaosTick;
+
+		private static void InstallChaos(Harmony h)
+		{
+			Postfix(h, typeof(GameLogic), "LogicFrame", "ApplyChaos");
+		}
+
+		private static void ApplyChaos()
+		{
+			GameData data = GameMain.data;
+			if (data == null || DSPGame.IsMenuDemo || GameMain.isPaused)
+			{
+				return;
+			}
+			long tick = GameMain.gameTick;
+			long num = (long)(36000f * EventScale);
+			if (num < 600L)
+			{
+				num = 600L;
+			}
+			if (nextChaosTick <= 0L)
+			{
+				nextChaosTick = tick + num;
+			}
+			if (tick >= nextChaosTick)
+			{
+				nextChaosTick = tick + num;
+				if (Plugin.Instance != null)
+				{
+					Plugin.Instance.ChaosSwap();
+				}
+			}
+		}
+
 		private static void AbsorbGift(GameData data)
 		{
 			EnemyDFHiveSystem[] array = data.spaceSector?.dfHivesByAstro;

@@ -1848,5 +1848,163 @@ namespace DSPMutators
 			}
 		}
 
+		// ===== C03 亡语复仇 =====
+		// 黑雾单位死亡时，12 米内的其他黑雾各叠 1 层（最多 10 层，20 秒不刷新清零）。
+		// 每层：造成的伤害 +10%，受到的伤害 -1/1.1（近似「护甲」）。攻速、移速、血量需要改原型/组件，本轮未实现，见 DEVLOG。
+		private const float GrudgeRadiusSqr = 144f;
+
+		private const int GrudgeMaxStacks = 10;
+
+		private const long GrudgeDurationTicks = 1200L;
+
+		private sealed class Grudge
+		{
+			internal int stacks;
+
+			internal long expires;
+		}
+
+		private static readonly ConditionalWeakTable<PlanetFactory, Dictionary<int, Grudge>> Grudges = new ConditionalWeakTable<PlanetFactory, Dictionary<int, Grudge>>();
+
+		private static void InstallGrudge(Harmony h)
+		{
+			Prefix(h, typeof(PlanetFactory), "KillEnemyFinally", "SpreadGrudge", typeof(int), typeof(CombatStat).MakeByRefType());
+			Prefix(h, typeof(SkillSystem), "DamageGroundObjectByLocalCaster", "GrudgeLocal", typeof(PlanetFactory), typeof(int), typeof(int), LocalTarget, LocalTarget);
+			Prefix(h, typeof(SkillSystem), "DamageGroundObjectByRemoteCaster", "GrudgeRemote", typeof(PlanetFactory), typeof(int), typeof(int), LocalTarget, Target);
+			Postfix(h, typeof(GameLogic), "LogicFrame", "ExpireGrudge");
+		}
+
+		private static void SpreadGrudge(PlanetFactory __instance, int enemyId, ref CombatStat combatStat)
+		{
+			if (enemyId <= 0 || enemyId >= __instance.enemyPool.Length)
+			{
+				return;
+			}
+			ref EnemyData reference = ref __instance.enemyPool[enemyId];
+			if (reference.id != enemyId || reference.dfGBaseId != 0 || reference.unitId <= 0)
+			{
+				return;
+			}
+			Dictionary<int, Grudge> orCreateValue = Grudges.GetOrCreateValue(__instance);
+			long num = GameMain.gameTick + GrudgeDurationTicks;
+			Vector3 site = reference.pos;
+			for (int i = 1; i < __instance.enemyCursor && i < __instance.enemyPool.Length; i++)
+			{
+				ref EnemyData reference2 = ref __instance.enemyPool[i];
+				if (reference2.id != i || i == enemyId || reference2.unitId <= 0)
+				{
+					continue;
+				}
+				Vector3 other = reference2.pos;
+				if ((other - site).sqrMagnitude > GrudgeRadiusSqr)
+				{
+					continue;
+				}
+				Grudge value;
+				if (!orCreateValue.TryGetValue(i, out value))
+				{
+					value = new Grudge();
+					orCreateValue[i] = value;
+				}
+				if (value.stacks < GrudgeMaxStacks)
+				{
+					value.stacks++;
+				}
+				value.expires = num;
+			}
+		}
+
+		private static void GrudgeLocal(PlanetFactory __instance, ref int damage, ref SkillTargetLocal target, ref SkillTargetLocal caster)
+		{
+			damage = ScaleGrudge(__instance, damage, (int)caster.type, caster.id, (int)target.type, target.id);
+		}
+
+		private static void GrudgeRemote(PlanetFactory __instance, ref int damage, ref SkillTargetLocal target, ref SkillTarget caster)
+		{
+			damage = ScaleGrudge(__instance, damage, (int)caster.type, caster.id, (int)target.type, target.id);
+		}
+
+		private static int ScaleGrudge(PlanetFactory factory, int damage, int casterType, int casterId, int targetType, int targetId)
+		{
+			if (damage <= 0 || factory == null)
+			{
+				return damage;
+			}
+			Dictionary<int, Grudge> dictionary;
+			if (!Grudges.TryGetValue(factory, out dictionary))
+			{
+				return damage;
+			}
+			long gameTick = GameMain.gameTick;
+			double num = 1.0;
+			if (casterType == 4 && casterId > 0)
+			{
+				Grudge value;
+				if (dictionary.TryGetValue(casterId, out value) && value.expires > gameTick)
+				{
+					num *= 1.0 + 0.1 * value.stacks;
+				}
+			}
+			if (targetType == 4 && targetId > 0)
+			{
+				Grudge value2;
+				if (dictionary.TryGetValue(targetId, out value2) && value2.expires > gameTick)
+				{
+					num /= 1.0 + 0.1 * value2.stacks;
+				}
+			}
+			if (num == 1.0)
+			{
+				return damage;
+			}
+			return Math.Max(1, (int)Math.Round(damage * num));
+		}
+
+		private static void ExpireGrudge()
+		{
+			if (GameMain.data == null || GameMain.gameTick % 60L != 0L)
+			{
+				return;
+			}
+			long gameTick = GameMain.gameTick;
+			PlanetFactory[] array = GameMain.data.factories;
+			if (array == null)
+			{
+				return;
+			}
+			for (int i = 0; i < array.Length; i++)
+			{
+				PlanetFactory planetFactory = array[i];
+				if (planetFactory == null)
+				{
+					continue;
+				}
+				Dictionary<int, Grudge> dictionary;
+				if (!Grudges.TryGetValue(planetFactory, out dictionary))
+				{
+					continue;
+				}
+				List<int> list = null;
+				foreach (KeyValuePair<int, Grudge> item in dictionary)
+				{
+					if (item.Value.expires <= gameTick)
+					{
+						if (list == null)
+						{
+							list = new List<int>();
+						}
+						list.Add(item.Key);
+					}
+				}
+				if (list != null)
+				{
+					foreach (int item2 in list)
+					{
+						dictionary.Remove(item2);
+					}
+				}
+			}
+		}
+
 	}
 }

@@ -51,6 +51,8 @@ namespace DSPMutators
 
 		private bool ignoreMenuDemo;
 
+		internal static Plugin Instance;
+
 		internal static Action<string> Report = (string _) =>
 		{
 		};
@@ -61,6 +63,7 @@ namespace DSPMutators
 
 		private void Awake()
 		{
+			Instance = this;
 			Report = (string message) =>
 			{
 				Logger.LogInfo(message);
@@ -144,6 +147,65 @@ namespace DSPMutators
 				progression = null;
 				Logger.LogError(data);
 			}
+		}
+
+		// R06 混沌协议：随机卸掉一个已挂载因子，换成另一个未挂载的因子。
+		internal void ChaosSwap()
+		{
+			List<string> list = new List<string>();
+			foreach (string key in installed.Keys)
+			{
+				if (key != "R06")
+				{
+					list.Add(key);
+				}
+			}
+			List<string> list2 = new List<string>();
+			foreach (string key2 in FactorHooks.Installers.Keys)
+			{
+				if (!installed.ContainsKey(key2))
+				{
+					list2.Add(key2);
+				}
+			}
+			if (list.Count == 0 || list2.Count == 0)
+			{
+				return;
+			}
+			System.Random random = new System.Random((int)GameMain.gameTick);
+			string text = list[random.Next(list.Count)];
+			string text2 = list2[random.Next(list2.Count)];
+			Harmony harmony = installed[text];
+			installed.Remove(text);
+			try
+			{
+				harmony.UnpatchSelf();
+			}
+			catch (Exception ex)
+			{
+				Logger.LogError(ex);
+			}
+			Harmony harmony2 = new Harmony("dot.dsp.mutators." + text2);
+			try
+			{
+				FactorHooks.Installers[text2](harmony2);
+				installed.Add(text2, harmony2);
+			}
+			catch (Exception arg)
+			{
+				try
+				{
+					harmony2.UnpatchSelf();
+				}
+				catch (Exception ex2)
+				{
+					Logger.LogError(ex2);
+				}
+				Logger.LogError("混沌协议：挂载 " + text2 + " 失败：" + arg);
+				return;
+			}
+			Report("混沌协议：" + text + " 被替换为 " + text2);
+			UIRealtimeTip.Popup("混沌协议：" + text + " 被替换为 " + text2, true, 0);
 		}
 
 		private void Update()
