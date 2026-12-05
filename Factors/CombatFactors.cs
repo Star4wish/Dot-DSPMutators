@@ -1629,5 +1629,224 @@ namespace DSPMutators
 			return num;
 		}
 
+		// ===== E02 结晶壁垒 =====
+		// 每 1 游戏分钟挑一个有矿机、且还没有护盾的矿簇，生成一个护盾核心（地面建筑类原型，挂在基地下）。
+		// 核心存活期间，该矿簇所有矿机的采集速度 ×0.1；核心被击毁后恢复。
+		// 已知偏差：文档里的 HP=储量×2%+矿机数×200（3k–30k）无法直接写入（CombatStat 没有可写池），
+		// 本轮沿用原型血量，见 DEVLOG。
+		private sealed class ShieldCore
+		{
+			internal GameData game;
+
+			internal PlanetFactory factory;
+
+			internal int enemyId;
+
+			internal short group;
+		}
+
+		private static readonly List<ShieldCore> ShieldCores = new List<ShieldCore>();
+
+		private static readonly ConditionalWeakTable<PlanetFactory, HashSet<int>> ShieldedMiners = new ConditionalWeakTable<PlanetFactory, HashSet<int>>();
+
+		private static long nextShieldTick;
+
+		private static long nextShieldScanTick;
+
+		private static void InstallCrystalShield(Harmony h)
+		{
+			Postfix(h, typeof(GameLogic), "LogicFrame", "ApplyCrystalShield");
+			Prefix(h, typeof(PlanetFactory), "KillEnemyFinally", "ForgetShieldCore", typeof(int), typeof(CombatStat).MakeByRefType());
+			Prefix(h, typeof(MinerComponent), "InternalUpdate", "ShieldedMining", typeof(PlanetFactory), typeof(VeinData[]), typeof(float), typeof(float), typeof(float), typeof(int[]));
+		}
+
+		private static void ShieldedMining(PlanetFactory factory, ref MinerComponent __instance, ref float miningSpeed)
+		{
+			if (factory == null)
+			{
+				return;
+			}
+			HashSet<int> hashSet;
+			if (ShieldedMiners.TryGetValue(factory, out hashSet) && hashSet.Contains(__instance.id))
+			{
+				miningSpeed *= 0.1f;
+			}
+		}
+
+		private static void ForgetShieldCore(PlanetFactory __instance, int enemyId, ref CombatStat combatStat)
+		{
+			for (int i = ShieldCores.Count - 1; i >= 0; i--)
+			{
+				if (ShieldCores[i].factory == __instance && ShieldCores[i].enemyId == enemyId)
+				{
+					ShieldCores.RemoveAt(i);
+					if (LogEvents)
+					{
+						Plugin.Report("E02 结晶壁垒：护盾核心被击毁，采集恢复");
+					}
+				}
+			}
+		}
+
+		private static void ApplyCrystalShield()
+		{
+			GameData data = GameMain.data;
+			if (data == null || DSPGame.IsMenuDemo || GameMain.isPaused)
+			{
+				return;
+			}
+			long tick = GameMain.gameTick;
+			long num = (long)(3600f * EventScale);
+			if (num < 120L)
+			{
+				num = 120L;
+			}
+			if (nextShieldTick <= 0L)
+			{
+				nextShieldTick = tick + num;
+			}
+			if (tick >= nextShieldTick)
+			{
+				nextShieldTick = tick + num;
+				TrySpawnShieldCore(data, tick);
+			}
+			if (tick >= nextShieldScanTick)
+			{
+				nextShieldScanTick = tick + 60L;
+				RefreshShieldedMiners();
+			}
+		}
+
+		private static void TrySpawnShieldCore(GameData data, long tick)
+		{
+			PlanetFactory factory = data.localPlanet?.factory;
+			if (factory == null || factory.veinPool == null)
+			{
+				return;
+			}
+			int baseId = FirstBaseId(factory);
+			if (baseId <= 0)
+			{
+				return;
+			}
+			System.Random random = new System.Random((int)tick ^ factory.planetId ^ 0x53484945);
+			List<int> list = new List<int>();
+			for (int i = 1; i < factory.veinCursor; i++)
+			{
+				ref VeinData reference = ref factory.veinPool[i];
+				if (reference.id != i || reference.minerCount <= 0 || HasShield(factory, reference.groupIndex))
+				{
+					continue;
+				}
+				list.Add(i);
+			}
+			if (LogEvents)
+			{
+				Plugin.Report("E02 结晶壁垒：候选矿簇 " + list.Count + " 个，基地 id " + baseId);
+			}
+			if (list.Count == 0)
+			{
+				return;
+			}
+			ref VeinData reference2 = ref factory.veinPool[list[random.Next(list.Count)]];
+			short group = reference2.groupIndex;
+			Vector3 pos = reference2.pos;
+			int protoId = PickGroundBuildingProto(random);
+			if (protoId <= 0)
+			{
+				return;
+			}
+			int num = 0;
+			try
+			{
+				num = factory.CreateEnemyFinal(protoId, baseId, 0, pos, Quaternion.identity, Vector3.zero);
+			}
+			catch (Exception ex)
+			{
+				Plugin.Warn("E02 结晶壁垒：护盾核心生成失败 " + ex.GetType().Name + " " + ex.Message);
+			}
+			if (LogEvents)
+			{
+				Plugin.Report("E02 结晶壁垒：生成结果 enemyId=" + num + "，原型 " + protoId);
+			}
+			if (num <= 0)
+			{
+				return;
+			}
+			ShieldCores.Add(new ShieldCore
+			{
+				game = data,
+				factory = factory,
+				enemyId = num,
+				group = group
+			});
+			if (LogEvents)
+			{
+				Plugin.Report("E02 结晶壁垒：矿区出现护盾核心（组 " + group + "），采集 -90%");
+			}
+			UIRealtimeTip.Popup("结晶壁垒：一处矿区被护盾核心覆盖，采集速度大幅下降。", pos, true, 0);
+		}
+
+		private static bool HasShield(PlanetFactory factory, short group)
+		{
+			for (int i = 0; i < ShieldCores.Count; i++)
+			{
+				if (ShieldCores[i].factory == factory && ShieldCores[i].group == group)
+				{
+					return true;
+				}
+			}
+			return false;
+		}
+
+		private static void RefreshShieldedMiners()
+		{
+			for (int i = ShieldCores.Count - 1; i >= 0; i--)
+			{
+				if (!IsEnemyAlive(ShieldCores[i].factory, ShieldCores[i].enemyId))
+				{
+					ShieldCores.RemoveAt(i);
+				}
+			}
+			HashSet<PlanetFactory> hashSet = new HashSet<PlanetFactory>();
+			for (int j = 0; j < ShieldCores.Count; j++)
+			{
+				hashSet.Add(ShieldCores[j].factory);
+			}
+			foreach (PlanetFactory item in hashSet)
+			{
+				HashSet<int> orCreateValue = ShieldedMiners.GetOrCreateValue(item);
+				orCreateValue.Clear();
+				for (int k = 0; k < ShieldCores.Count; k++)
+				{
+					ShieldCore shieldCore = ShieldCores[k];
+					if (shieldCore.factory != item)
+					{
+						continue;
+					}
+					for (int l = 1; l < item.veinCursor; l++)
+					{
+						ref VeinData reference = ref item.veinPool[l];
+						if (reference.id != l || reference.groupIndex != shieldCore.group)
+						{
+							continue;
+						}
+						AddMiner(item, orCreateValue, reference.minerId0);
+						AddMiner(item, orCreateValue, reference.minerId1);
+						AddMiner(item, orCreateValue, reference.minerId2);
+						AddMiner(item, orCreateValue, reference.minerId3);
+					}
+				}
+			}
+		}
+
+		private static void AddMiner(PlanetFactory factory, HashSet<int> set, int entityId)
+		{
+			if (entityId > 0 && entityId < factory.entityPool.Length && factory.entityPool[entityId].id == entityId && factory.entityPool[entityId].minerId > 0)
+			{
+				set.Add(factory.entityPool[entityId].minerId);
+			}
+		}
+
 	}
 }

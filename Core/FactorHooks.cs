@@ -93,7 +93,8 @@ namespace DSPMutators
 			["C07"] = InstallAdaptiveArmor,
 			["R04"] = InstallGift,
 			["C18"] = InstallRift,
-			["C17"] = InstallReviver
+			["C17"] = InstallReviver,
+			["E02"] = InstallCrystalShield
 		};
 
 		private static readonly Type Self = typeof(FactorHooks);
