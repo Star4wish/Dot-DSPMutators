@@ -195,5 +195,81 @@ namespace DSPMutators
 			}
 		}
 
+		// ===== L05 仓储税 =====
+		// 每座没有耗电的仓储建筑（仓库、储液罐等）额外挂 1 MW 电力消费者；缺电时按原版电网逻辑停机。
+		// 已经有电力消费者的建筑（物流塔、装配机、采矿机等）不重复计税，避免与它们原本的功耗叠加。
+		// 消费者挂在实体上（entityPool.powerConId），实体被拆掉后下一次巡检会回收，不泄漏。
+		private const long StorageTaxWatts = 1000000L;
+
+		private const int StorageTaxScanTicks = 300;
+
+		private static readonly ConditionalWeakTable<PlanetFactory, Dictionary<int, int>> StorageTaxConsumers = new ConditionalWeakTable<PlanetFactory, Dictionary<int, int>>();
+
+		private static void InstallStorageTax(Harmony h)
+		{
+			Postfix(h, typeof(GameLogic), "LogicFrame", "ApplyStorageTax");
+		}
+
+		private static void ApplyStorageTax()
+		{
+			GameData data = GameMain.data;
+			if (data == null || DSPGame.IsMenuDemo || GameMain.isPaused || data.factories == null)
+			{
+				return;
+			}
+			if (GameMain.gameTick % StorageTaxScanTicks != 0L)
+			{
+				return;
+			}
+			for (int i = 0; i < data.factoryCount; i++)
+			{
+				PlanetFactory factory = data.factories[i];
+				PowerSystem powerSystem = factory?.powerSystem;
+				if (powerSystem == null || factory.entityPool == null)
+				{
+					continue;
+				}
+				Dictionary<int, int> dictionary = StorageTaxConsumers.GetOrCreateValue(factory);
+				List<int> list = null;
+				foreach (KeyValuePair<int, int> item in dictionary)
+				{
+					int key = item.Key;
+					int value = item.Value;
+					bool flag = key > 0 && key < factory.entityPool.Length && factory.entityPool[key].id == key && (factory.entityPool[key].storageId > 0 || factory.entityPool[key].tankId > 0) && value > 0 && value < powerSystem.consumerCursor && powerSystem.consumerPool[value].id == value;
+					if (!flag)
+					{
+						if (value > 0 && value < powerSystem.consumerCursor && powerSystem.consumerPool[value].id == value)
+						{
+							powerSystem.RemoveConsumerComponent(value);
+						}
+						if (key > 0 && key < factory.entityPool.Length && factory.entityPool[key].powerConId == value)
+						{
+							factory.entityPool[key].powerConId = 0;
+						}
+						if (list == null)
+						{
+							list = new List<int>();
+						}
+						list.Add(key);
+					}
+				}
+				if (list != null)
+				{
+					foreach (int item2 in list)
+					{
+						dictionary.Remove(item2);
+					}
+				}
+				for (int j = 1; j < factory.entityCursor; j++)
+				{
+					ref EntityData reference = ref factory.entityPool[j];
+					if (reference.id == j && (reference.storageId > 0 || reference.tankId > 0) && reference.powerConId == 0 && !dictionary.ContainsKey(j))
+					{
+						dictionary[j] = powerSystem.NewConsumerComponent(j, StorageTaxWatts, StorageTaxWatts);
+					}
+				}
+			}
+		}
+
 	}
 }

@@ -9,8 +9,8 @@
 | 项 | 数量 | 说明 |
 |---|---:|---|
 | 设计因子总数 | 40 | CSV / 设计方案 §3 |
-| 已实现 | 20 | 0.2.0 的 18 条 + 本轮 2 条 |
-| 待实现 | 20 | 见每轮「待办」与下表 |
+| 已实现 | 22 | 0.2.0 的 18 条 + 第 1 轮 2 条 + 第 2 轮 2 条 |
+| 待实现 | 18 | 见每轮「待办」与下表 |
 | 已发布 | 18 | 0.2.0（黑雾 6 + 伊卡洛斯 12） |
 
 ---
@@ -96,3 +96,73 @@
 4. **C13 结构反击**（黑雾建筑被攻击时临时炮塔）
 
 非战斗类先进 **E04 矿脉嬗变**（`VeinData.productId` 已是确认字段）与 **M06 震荡攻击**（`Mecha.walkSpeed`）。
+
+---
+
+## 2026-12-06 · 第 2 轮
+
+### 本轮范围
+
+伊卡洛斯池追加 2 条（12 → 14，等级上限按 `(可用数-3+1)*3` 自动变为 36）：
+
+| 因子 | 类别 | 入口 | 说明 |
+|---|---|---|---|
+| E04 矿脉嬗变 | 经济 | `GameLogic.LogicFrame` 周期调度 | 每 30 游戏分钟挑一处有矿机的矿簇改产物，10 分钟后还原 |
+| L05 仓储税 | 物流/电力 | `GameLogic.LogicFrame` 巡检 + `PowerSystem.NewConsumerComponent` | 无耗电仓储每座 1 MW |
+
+### E04 矿脉嬗变
+
+实现要点：
+
+- **只改 `VeinData.productId`**：`MinerComponent.InternalUpdate` 在 `productCount < 50` 时会重新读
+  `veinPool[].productId`（game_src `MinerComponent.cs` 380/486 行），矿机产物因此在下一个采矿周期自然切换，
+  不需要逐个改 `MinerComponent.productId`（改它反而会与 `productCount` 记账冲突）。
+- **同期只保留一处嬗变**：30 分钟一次、持续 10 分钟；只作用于本地行星（`GameMain.data.localPlanet`），
+  不向未加载行星写字段。
+- **同级分档**（自定义）：固体矿两档——常见（铁/铜/石/煤）、稀有（硅/钛/金刚石/分形/晶格/石墨烯/竹/磁石）；
+  石油与火冰有专属采矿逻辑，不参与。
+- **首轮延迟**：`nextTransmuteTick` 初始为 0，进游戏第一帧会立即触发，已改为首次调度时推迟一个周期。
+- **还原**：逐条记录原始 `productId`，到时写回；行星卸载时按 `factory == null` 兜底。
+
+已知偏差：
+
+- 只改产物不改 `VeinData.type`，矿簇**模型与图标仍是原矿**（游戏用 `type` 查 `LDB.veins` 决定显示）。
+  设计文档未要求改模型，但玩家会看到「铁矿产出硅矿」，下一轮评估是否加 HUD 提示。
+- CSV 只写「同级另一种资源」，没有给精确分档；本轮按常见/稀有二分，可再调成配置。
+
+### L05 仓储税
+
+实现要点：
+
+- 每 5 秒巡检已加载行星的实体池：对 `storageId > 0 || tankId > 0` 且 `powerConId == 0` 的建筑调用
+  `PowerSystem.NewConsumerComponent(entityId, 1 MW, 1 MW)`。
+- `NewConsumerComponent` 内部会写 `entityPool[entityId].powerConId` 并调用 `OnConsumerAdded` 接入电网，
+  不需要额外接线；容量不足自动扩容（game_src `PowerSystem.cs` 622 行）。
+- 同一次巡检负责回收：实体被拆或换成别的建筑后调用 `RemoveConsumerComponent`，避免消费者泄漏。
+
+已知偏差：
+
+- **已耗电建筑不重复计税**：物流塔、装配机等本来就有消费者（`powerConId != 0`），本轮直接跳过。
+  文档写的是「每个仓库/物流塔/储液罐耗电 1 MW」，物流塔那部分（额外 +1 MW 还是并入原有功率）待确认后再补。
+- 储液罐走 `tankId`，与仓库一起计税。
+
+### 验证
+
+| 检查 | 结果 |
+|---|---|
+| 编译 | `build.ps1` 通过，0 警告 0 错误，产物 83,968 B |
+| 字段/方法 | `VeinData.productId/type/groupIndex/minerCount`、`LDB.veins.Select(int)`、`EntityData.storageId/tankId/powerConId`、`PowerSystem.NewConsumerComponent/RemoveConsumerComponent/consumerPool/consumerCursor` 均由编译期绑定确认 |
+| 游戏逻辑依据 | 矿机读 `veinPool[].productId`（game_src 行 380/486）；`NewConsumerComponent` 自动接网（game_src 行 622–697） |
+| 运行时 | **未做**：需要在有矿机/仓库的存档里实测 |
+
+### 待办
+
+- E04：HUD 提示「该矿簇产物已被改写」；分档改成可配置。
+- L05：物流塔计税方式待定；上万实体规模下的巡检性能待实测。
+- 两条都需要实机冒烟测试。
+
+### 下一轮计划
+
+- 先做 **CreateEnemyFinal 类因子**的可行性验证（C01 前置空降 / C02 战场重组 / C18 空间裂隙），
+  这是战斗类剩余因子中最大的一块公共技术。
+- 同时补 **M06 震荡攻击**（需要确认伊卡洛斯移动控制器里速度的最终读取点）。

@@ -56,7 +56,7 @@ namespace DSPMutators
 			new Factor("C12", "黑雾基地被摧毁时核爆：3 秒预警后 30 米内建筑受到 2000 伤害。", 8)
 		};
 
-		internal static readonly Factor[] Icarus = new Factor[12]
+		internal static readonly Factor[] Icarus = new Factor[14]
 		{
 			new Factor("E01", "矿脉采集速度减半，每 5 游戏分钟投放装有 3–5 种资源的补给舱。"),
 			new Factor("L01", "航速减半，航程能耗 ×2，物流塔充电功率 ×2。"),
@@ -69,7 +69,9 @@ namespace DSPMutators
 			new Factor("P02", "光伏发电归零，本地行星呈现永夜。"),
 			new Factor("P07", "光伏与射线接收器容量 ×2，游戏中每 45 分钟触发 30 秒耀斑。"),
 			new Factor("R05", "每 2 游戏分钟在附近投放装有 1–3 种资源的补给舱。"),
-			new Factor("P06", "行星自转周期 ×3，公转周期 ×2。")
+			new Factor("P06", "行星自转周期 ×3，公转周期 ×2。"),
+			new Factor("E04", "每 30 游戏分钟随机一处有矿机的矿簇产物变为同级另一种资源，持续 10 分钟；矿机产物随之切换。"),
+			new Factor("L05", "仓库、储液罐等无耗电仓储每座额外耗电 1 MW；缺电时按原版电网逻辑停机。")
 		};
 
 		internal static readonly Dictionary<string, string> Names = new Dictionary<string, string>
