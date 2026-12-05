@@ -716,5 +716,314 @@ namespace DSPMutators
 			return false;
 		}
 
+		// ===== C01 前置空降 =====
+		// 每 10 游戏分钟向有矿机的矿区空降 4–8 个地面黑雾单位，提前 30 秒预警，同时最多 3 波。
+		private struct DropWave
+		{
+			internal GameData game;
+
+			internal PlanetFactory factory;
+
+			internal Vector3 center;
+
+			internal long at;
+
+			internal int count;
+		}
+
+		private static readonly List<DropWave> DropWaves = new List<DropWave>();
+
+		private static long nextDropTick;
+
+		private static void InstallParatroops(Harmony h)
+		{
+			Postfix(h, typeof(GameLogic), "LogicFrame", "ApplyParatroops");
+		}
+
+		private static void ApplyParatroops()
+		{
+			GameData data = GameMain.data;
+			if (data == null || DSPGame.IsMenuDemo || GameMain.isPaused)
+			{
+				return;
+			}
+			long tick = GameMain.gameTick;
+			long num = (long)(36000f * EventScale);
+			if (num < 60L)
+			{
+				num = 60L;
+			}
+			if (nextDropTick <= 0L)
+			{
+				nextDropTick = tick + num;
+			}
+			if (tick >= nextDropTick)
+			{
+				nextDropTick = tick + num;
+				if (DropWaves.Count < 3)
+				{
+					QueueDrop(data, tick);
+				}
+			}
+			for (int i = DropWaves.Count - 1; i >= 0; i--)
+			{
+				DropWave wave = DropWaves[i];
+				if (wave.game != data)
+				{
+					DropWaves.RemoveAt(i);
+					continue;
+				}
+				if (tick < wave.at)
+				{
+					continue;
+				}
+				DropWaves.RemoveAt(i);
+				ExecuteDrop(wave, tick);
+			}
+		}
+
+		private static void QueueDrop(GameData data, long tick)
+		{
+			PlanetFactory factory = data.localPlanet?.factory;
+			if (factory == null || factory.veinPool == null)
+			{
+				return;
+			}
+			List<int> list = new List<int>();
+			List<int> list2 = new List<int>();
+			for (int i = 1; i < factory.veinCursor; i++)
+			{
+				ref VeinData reference = ref factory.veinPool[i];
+				if (reference.id != i)
+				{
+					continue;
+				}
+				list2.Add(i);
+				if (reference.minerCount > 0)
+				{
+					list.Add(i);
+				}
+			}
+			if (list.Count == 0)
+			{
+				list = list2;
+			}
+			if (list.Count == 0)
+			{
+				if (LogEvents)
+				{
+					Plugin.Report("C01 前置空降：本地行星没有可用矿簇，本次跳过");
+				}
+				return;
+			}
+			System.Random random = new System.Random((int)tick ^ factory.planetId);
+			Vector3 center = factory.veinPool[list[random.Next(list.Count)]].pos;
+			int num = random.Next(4, 9);
+			DropWaves.Add(new DropWave
+			{
+				game = data,
+				factory = factory,
+				center = center,
+				at = tick + (long)(1800f * EventScale),
+				count = num
+			});
+			if (LogEvents)
+			{
+				Plugin.Report("C01 前置空降：30 秒后向矿区空降 " + num + " 个单位");
+			}
+			UIRealtimeTip.Popup("前置空降：30 秒后黑雾将空降矿区。", center, false, 0);
+		}
+
+		private static void ExecuteDrop(DropWave wave, long tick)
+		{
+			PlanetFactory factory = wave.factory;
+			if (factory == null || factory.planet == null || !factory.planet.factoryLoaded)
+			{
+				return;
+			}
+			int baseId = FirstBaseId(factory);
+			if (baseId <= 0)
+			{
+				if (LogEvents)
+				{
+					Plugin.Report("C01 前置空降：本地行星没有黑雾基地，空降取消（地面单位必须挂在基地下）");
+				}
+				return;
+			}
+			System.Random random = new System.Random((int)tick ^ factory.planetId ^ 0x5F5E);
+			int num = 0;
+			try
+			{
+				for (int i = 0; i < wave.count; i++)
+				{
+					int protoId = PickGroundProto(random, 0);
+					if (protoId <= 0)
+					{
+						break;
+					}
+					double num2 = random.NextDouble() * Math.PI * 2.0;
+					float num3 = 6f + (float)random.NextDouble() * 8f;
+					Vector3 pos = wave.center + new Vector3((float)Math.Cos(num2) * num3, 0f, (float)Math.Sin(num2) * num3);
+					if (TrySnapGround(factory, pos, out var site) && factory.CreateEnemyFinal(protoId, baseId, 0, site, Quaternion.identity, Vector3.zero) > 0)
+					{
+						num++;
+					}
+				}
+			}
+			catch (Exception ex)
+			{
+				Plugin.Warn("C01 前置空降：生成失败（已跳过本波）" + ex.GetType().Name + " " + ex.Message);
+			}
+			if (LogEvents)
+			{
+				Plugin.Report("C01 前置空降：实际降落 " + num + " 个单位");
+			}
+			if (num > 0)
+			{
+				UIRealtimeTip.Popup("前置空降：黑雾已降落矿区，数量 " + num + "。", wave.center, true, 0);
+			}
+		}
+
+		// 取本地行星上第一个有效的黑雾基地 id（地面单位必须挂在基地下，owner=0 会空引用）。
+		private static int FirstBaseId(PlanetFactory factory)
+		{
+			EnemyDFGroundSystem enemySystem = factory.enemySystem;
+			if (enemySystem == null || enemySystem.bases == null || enemySystem.bases.buffer == null)
+			{
+				return 0;
+			}
+			DFGBaseComponent[] buffer = enemySystem.bases.buffer;
+			for (int i = 1; i < buffer.Length && i < enemySystem.bases.cursor; i++)
+			{
+				DFGBaseComponent dFGBaseComponent = buffer[i];
+				if (dFGBaseComponent != null && dFGBaseComponent.id == i && dFGBaseComponent.enemyId > 0)
+				{
+					return i;
+				}
+			}
+			return 0;
+		}
+
+		// ===== C02 战场重组 =====
+		// 黑雾单位死亡后在残骸附近孵化 2 只科技等级更低的地面单位（按 ForceID 降一档）。
+		// 每 tick 生成预算 6 只，避免大规模战斗时卡顿与无限增殖。
+		private const int RebirthBudgetPerTick = 6;
+
+		private static long rebirthTick = -1L;
+
+		private static int rebirthBudget;
+
+		private static void InstallRebirth(Harmony h)
+		{
+			Prefix(h, typeof(PlanetFactory), "KillEnemyFinally", "QueueRebirth", typeof(int), typeof(CombatStat).MakeByRefType());
+		}
+
+		private static void QueueRebirth(PlanetFactory __instance, int enemyId, ref CombatStat combatStat)
+		{
+			if (enemyId <= 0 || enemyId >= __instance.enemyPool.Length)
+			{
+				return;
+			}
+			ref EnemyData reference = ref __instance.enemyPool[enemyId];
+			if (reference.id != enemyId || reference.dfGBaseId != 0)
+			{
+				return;
+			}
+			EnemyProto enemyProto = ((ProtoSet<EnemyProto>)(object)LDB.enemies).Select(reference.protoId);
+			if (enemyProto == null || enemyProto.IsSpace || enemyProto.IsBuilding)
+			{
+				return;
+			}
+			long gameTick = GameMain.gameTick;
+			if (rebirthTick != gameTick)
+			{
+				rebirthTick = gameTick;
+				rebirthBudget = RebirthBudgetPerTick;
+			}
+			if (rebirthBudget <= 0 || !TrySnapGround(__instance, reference.pos, out var site))
+			{
+				return;
+			}
+			int owner = reference.owner;
+			if (owner <= 0)
+			{
+				return;
+			}
+			System.Random random = new System.Random(enemyId * 397 ^ (int)gameTick);
+			int num = 0;
+			try
+			{
+				for (int i = 0; i < 2; i++)
+				{
+					if (rebirthBudget <= 0)
+					{
+						break;
+					}
+					int protoId = PickGroundProto(random, enemyProto.ForceID);
+					if (protoId <= 0)
+					{
+						break;
+					}
+					Vector3 vector = site + new Vector3((float)(random.NextDouble() - 0.5) * 4f, 0f, (float)(random.NextDouble() - 0.5) * 4f);
+					if (__instance.CreateEnemyFinal(protoId, owner, 0, vector, Quaternion.identity, Vector3.zero) > 0)
+					{
+						rebirthBudget--;
+						num++;
+					}
+				}
+			}
+			catch (Exception ex)
+			{
+				Plugin.Warn("C02 战场重组：生成失败（已跳过）" + ex.GetType().Name + " " + ex.Message);
+			}
+			if (num > 0 && LogEvents)
+			{
+				Plugin.Report("C02 战场重组：孵化 " + num + " 只低阶单位");
+			}
+		}
+
+		// 在全部地面黑雾原型里随机取一个（forceLimit > 0 时只取 ForceID 更低的）。
+		private static int PickGroundProto(System.Random random, int forceLimit)
+		{
+			EnemyProto[] dataArray = ((ProtoSet<EnemyProto>)(object)LDB.enemies).dataArray;
+			int num = 0;
+			int num2 = 0;
+			for (int i = 0; i < dataArray.Length; i++)
+			{
+				EnemyProto enemyProto = dataArray[i];
+				if (enemyProto == null || enemyProto.IsSpace || enemyProto.IsBuilding)
+				{
+					continue;
+				}
+				if (forceLimit > 0 && enemyProto.ForceID >= forceLimit)
+				{
+					continue;
+				}
+				num2++;
+				if (random.Next(num2) == 0)
+				{
+					num = enemyProto.ID;
+				}
+			}
+			return num;
+		}
+
+		private static bool TrySnapGround(PlanetFactory factory, Vector3 pos, out Vector3 site)
+		{
+			site = pos;
+			PlanetData planet = factory.planet;
+			if (planet == null || planet.aux == null)
+			{
+				return false;
+			}
+			Vector3 vector = planet.aux.Snap(pos, true);
+			if (vector.sqrMagnitude <= 0.01f)
+			{
+				return false;
+			}
+			site = vector.normalized * (planet.data.QueryModifiedHeight(vector) + 0.5f);
+			return true;
+		}
+
 	}
 }

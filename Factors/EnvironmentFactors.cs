@@ -216,13 +216,18 @@ namespace DSPMutators
 				return;
 			}
 			long tick = GameMain.gameTick;
+			long num = (long)(BarragePeriod * EventScale);
+			if (num < 120L)
+			{
+				num = 120L;
+			}
 			if (nextBarrageTick <= 0L)
 			{
-				nextBarrageTick = tick + BarragePeriod;
+				nextBarrageTick = tick + num;
 			}
 			if (tick >= nextBarrageTick)
 			{
-				nextBarrageTick = tick + BarragePeriod;
+				nextBarrageTick = tick + num;
 				QueueBarrage(data, tick);
 			}
 			int[] entities = null;
@@ -264,12 +269,16 @@ namespace DSPMutators
 						game = data,
 						factory = factory,
 						local = player.position + vector,
-						at = tick + BarrageWarningTicks + i * 120,
+						at = tick + (long)(BarrageWarningTicks * EventScale) + i * 120,
 						damage = BarrageBuildingDamage
 					});
 				}
 			}
 			UIRealtimeTip.Popup("天基轰击：15 秒后 9 发轨道打击将落在机甲附近。", true, 0);
+			if (LogEvents)
+			{
+				Plugin.Report("P04 天基轰击：排程 9 发，预警 15 秒");
+			}
 		}
 
 		private static void DetonateStrike(OrbitalStrike strike, ref int[] entities)
@@ -283,6 +292,10 @@ namespace DSPMutators
 			if (planetATField != null && planetATField.energy > 0L)
 			{
 				planetATField.energy = Math.Max(0L, planetATField.energy - strike.damage);
+				if (LogEvents)
+				{
+					Plugin.Report("P04 天基轰击：由行星护盾承伤 " + strike.damage);
+				}
 				return;
 			}
 			int count = 1;
@@ -313,6 +326,10 @@ namespace DSPMutators
 				{
 					mainPlayer.mecha.TakeDamage(BarrageMechaDamage);
 				}
+			}
+			if (LogEvents)
+			{
+				Plugin.Report("P04 天基轰击：落点 " + strike.local.ToString("F1") + " 伤害 " + strike.damage);
 			}
 		}
 

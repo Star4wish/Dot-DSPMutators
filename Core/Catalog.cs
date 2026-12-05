@@ -44,7 +44,7 @@ namespace DSPMutators
 			}
 		}
 
-		internal static readonly Factor[] Fog = new Factor[9]
+		internal static readonly Factor[] Fog = new Factor[11]
 		{
 			new Factor("C15", "移速 +50%，攻击间隔缩短 20%，新进入战斗的单位生命 -20%。", 1),
 			new Factor("C06", "单位被击毁后在 2 米内自爆，伤害为最大生命的 30%。", 5),
@@ -54,7 +54,9 @@ namespace DSPMutators
 			new Factor("R03", "黑雾威胁增量与进化经验 ×3。", 15),
 			new Factor("C14", "黑雾被击毁后地面燃烧 10 秒（6 米），建筑与机甲每秒损失 2% 最大生命，不叠加。", 2),
 			new Factor("C12", "黑雾基地被摧毁时核爆：3 秒预警后 30 米内建筑受到 2000 伤害。", 8),
-			new Factor("C09", "黑雾单位被击毁时以满血复活一次（黑雾基地本体除外）。", 20)
+			new Factor("C09", "黑雾单位被击毁时以满血复活一次（黑雾基地本体除外）。", 20),
+			new Factor("C02", "黑雾单位死亡后在残骸附近孵化 2 只科技等级更低的地面单位（每 tick 有生成预算）。", 22),
+			new Factor("C01", "每 10 游戏分钟向矿区空降 4–8 个地面黑雾单位，提前 30 秒预警，同时最多 3 波。", 25)
 		};
 
 		internal static readonly Factor[] Icarus = new Factor[15]

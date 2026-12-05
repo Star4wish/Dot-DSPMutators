@@ -49,6 +49,8 @@ namespace DSPMutators
 
 		private ProgressionUi ui;
 
+		private bool ignoreMenuDemo;
+
 		internal static Action<string> Report = (string _) =>
 		{
 		};
@@ -71,6 +73,16 @@ namespace DSPMutators
 			ConfigEntry<bool> configEntry2 = Config.Bind("Draft", "AllowDraftP06", defaultValue: false, "Include the provisional P06 rotation/orbit modifier in Icarus rewards.");
 			ConfigEntry<string> configEntry3 = Config.Bind("Dev", "ForceFactors", defaultValue: "", "Debug only: extra factor ids to install at startup regardless of progression (comma separated, e.g. C12,C14). Leave empty for normal play.");
 			ConfigEntry<bool> configEntry4 = Config.Bind("Dev", "SkipVersionCheck", defaultValue: false, "Debug only: load even when the game assembly hash does not match the supported version. Use at your own risk.");
+			ConfigEntry<bool> configEntry5 = Config.Bind("Dev", "LogEvents", defaultValue: false, "Debug only: log event-factor scheduling / spawning / damage to the BepInEx log.");
+			ConfigEntry<float> configEntry6 = Config.Bind("Dev", "EventScale", defaultValue: 1f, "Debug only: scale event periods (1 = normal, 0.02 = 10 minutes becomes 12 seconds).");
+			FactorHooks.LogEvents = configEntry5.Value;
+			FactorHooks.EventScale = (configEntry6.Value > 0f) ? configEntry6.Value : 1f;
+			ConfigEntry<bool> configEntry7 = Config.Bind("Dev", "IgnoreMenuDemo", defaultValue: false, "Debug only: clear DSPGame.IsMenuDemo once a save is actually loaded (needed when the save was auto-loaded from the title screen and the menu-demo flag was left set).");
+			ignoreMenuDemo = configEntry7.Value;
+			if (configEntry5.Value || configEntry6.Value != 1f || configEntry7.Value)
+			{
+				Report("调试开关：LogEvents=" + configEntry5.Value + " EventScale=" + configEntry6.Value + " IgnoreMenuDemo=" + configEntry7.Value);
+			}
 			if (!ValidateGame() && !configEntry4.Value)
 			{
 				return;
@@ -136,6 +148,11 @@ namespace DSPMutators
 
 		private void Update()
 		{
+			if (ignoreMenuDemo && DSPGame.IsMenuDemo && GameMain.data != null && GameMain.data.localPlanet != null)
+			{
+				DSPGame.IsMenuDemo = false;
+				Warn("调试：存档已加载但 IsMenuDemo 仍为 true，已复位（[Dev] IgnoreMenuDemo）。");
+			}
 			if (progression != null)
 			{
 				if (!progression.Update())

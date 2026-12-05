@@ -85,10 +85,18 @@ namespace DSPMutators
 			["E04"] = InstallVeinTransmute,
 			["L05"] = InstallStorageTax,
 			["C09"] = InstallRevive,
-			["P04"] = InstallOrbitalBarrage
+			["P04"] = InstallOrbitalBarrage,
+			["C01"] = InstallParatroops,
+			["C02"] = InstallRebirth
 		};
 
 		private static readonly Type Self = typeof(FactorHooks);
+
+		/// <summary>调试开关：把事件类因子的排程/落地/伤害写进日志（[Dev] LogEvents）。</summary>
+		internal static bool LogEvents;
+
+		/// <summary>调试用事件周期缩放（[Dev] EventScale，1 为正常速度；0.02 表示 10 分钟压缩成 12 秒）。</summary>
+		internal static float EventScale = 1f;
 
 		private static readonly BindingFlags Declared = BindingFlags.DeclaredOnly | BindingFlags.Instance | BindingFlags.Static | BindingFlags.Public | BindingFlags.NonPublic;
 
