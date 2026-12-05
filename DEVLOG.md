@@ -166,3 +166,75 @@
 - 先做 **CreateEnemyFinal 类因子**的可行性验证（C01 前置空降 / C02 战场重组 / C18 空间裂隙），
   这是战斗类剩余因子中最大的一块公共技术。
 - 同时补 **M06 震荡攻击**（需要确认伊卡洛斯移动控制器里速度的最终读取点）。
+
+---
+
+## 2026-12-06 · 第 3 轮（运行环境打通）
+
+### 本轮没有新增因子，解决的是「能不能在真游戏里验证」
+
+#### 1. 环境变化：游戏被 Steam 更新了
+
+| 项 | 之前（0.2.0 适配） | 现在 |
+|---|---|---|
+| 游戏版本 | 0.10.35.29151 | **0.10.35.29462**（截图右上角） |
+| `Assembly-CSharp.dll` | 8,034,304 B | 8,199,168 B |
+| SHA256 | `ef314425…` | `4b7be590…` |
+
+模组的版本闸门因此直接拒绝加载（日志：`游戏程序集不匹配`）。这是设计内的保护，不是 bug。
+
+#### 2. 代码改动（都在 `Plugin.cs` / `Catalog.cs`）
+
+- 版本校验从「单哈希相等」改为**支持哈希列表** `Plugin.SupportedGameHashes`，追加 29462 的哈希；
+  不匹配时日志会输出实际 SHA256，方便下次游戏更新后直接补一条。
+- 新增 `[Dev] ForceFactors`（逗号分隔）：无视进度强制挂载指定词条，用于测试未解锁/未抽到的因子。
+- 新增 `[Dev] SkipVersionCheck`（默认 false）：调试时放行版本校验与创世之书环境校验。
+- 新增 `Catalog.Find(string id)`：按 ID 在两套池子里查定义。
+
+#### 3. 运行时验证：新版游戏上 22 条因子的补丁全部成立
+
+用 `tools\dev-loop.ps1 -Mode up` 拉起游戏（Steam `-applaunch 1366540`），桥接 `127.0.0.1:17890` 42 秒内就绪；
+`ForceFactors` 填全部 22 条后重启，日志结果：
+
+```
+已挂载 E01/E04/L01/L02/L03/L05/M01/M02/M03/M05/C04/C06/C10/C12/C14/C15/C19/P02/P06/P07/R03/R05
+补丁失败：0 条
+```
+
+其中包含按 IL 模式匹配的重写器（M02 短视、R03 时间压力、L01 物流、C06 自爆等），说明这些 transpiler
+在 29462 上仍能匹配到目标指令序列——这是本轮最重要的回归结论。
+
+**尚未做**：真实存档里的行为验证（当前只到主菜单演示档，桥接 `gameLoaded=false`）。行为验证需要载入/新建
+存档，放到下一轮。
+
+#### 4. 环境诊断：本机创世之书是「半安装」
+
+- `BepInEx\patchers\HiddenCirno-GenesisBook\ProjectGenesis.Preloader.dll` 在生效（日志：`Patching [Assembly-CSharp]
+  with [ProjectGenesis.Preloader]`，`EVeinType.Aluminum` 因此存在）；
+- 主插件在 `BepInEx\暂不使用的MOD\HiddenCirno-GenesisBook`，没有加载。
+
+模组的兼容闸门（「预加载已生效但主插件未就绪 → 跳过」）判定正确。要让模组在正常模式加载，需二选一：
+装回 GenesisBook 3.2.4 主插件，或把 preloader 从 `patchers` 移走。
+
+#### 5. 调试手段（下一轮直接用）
+
+```powershell
+tools\dev-loop.ps1 -Mode up -TimeoutSec 240      # 启动并等桥接
+tools\dev-loop.ps1 -Mode shot -Foreground        # 截图（PrintWindow，非黑帧）
+tools\dev-loop.ps1 -Mode click -X .. -Y ..       # 点击
+tools\dev-loop.ps1 -Mode log -Lines 200          # 看日志
+tools\dev-loop.ps1 -Mode down                    # 优雅关闭（拷贝 DLL 前必须先 down）
+```
+
+桥接读状态：`%LOCALAPPDATA%\DSPBridge\runtime.json` 取 port/token，再 `GET /state`。
+
+#### 6. 待办
+
+- 真实存档（或新开档）里验证 E04 矿脉嬗变、L05 仓储税、C12 殉爆、C14 焦土的实际表现。
+- 游戏版本号 0.10.35.29151 → 29462 的文案（manifest / README）留到发布前统一改。
+- 继续实现剩余 18 条因子。
+
+#### 7. 下一轮计划
+
+先做真实存档的行为验证（截图 + 桥接 `/state` + 日志），再继续实现战斗类因子（C01/C02/C18 共用
+`PlanetFactory.CreateEnemyFinal`，已确认 6 参重载存在）。

@@ -118,5 +118,25 @@ namespace DSPMutators
 			["R07"] = "强行征用"
 		};
 
+		/// <summary>按 ID 在两套池子里查找因子定义；找不到返回 null。</summary>
+		internal static Factor Find(string id)
+		{
+			for (int i = 0; i < Fog.Length; i++)
+			{
+				if (Fog[i].Id == id)
+				{
+					return Fog[i];
+				}
+			}
+			for (int j = 0; j < Icarus.Length; j++)
+			{
+				if (Icarus[j].Id == id)
+				{
+					return Icarus[j];
+				}
+			}
+			return null;
+		}
+
 	}
 }

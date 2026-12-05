@@ -34,6 +34,13 @@ namespace DSPMutators
 
 		public const string GameHash = "ef314425dade51f529f184f07be136cd3c2660a6a81515603c7226fbe7ab1d8c";
 
+		/// <summary>已实测可用的游戏程序集哈希。0.2.0 发布时只认 29151；2026-12 游戏更新后追加了新版。</summary>
+		private static readonly string[] SupportedGameHashes = new string[2]
+		{
+			"ef314425dade51f529f184f07be136cd3c2660a6a81515603c7226fbe7ab1d8c",
+			"4b7be590d837495f24e1fb15cc4be5363ba9d23bd2b2b396187cf42a47b2c099"
+		};
+
 		private readonly Dictionary<string, Harmony> installed = new Dictionary<string, Harmony>();
 
 		private Harmony lifecycle;
@@ -62,7 +69,9 @@ namespace DSPMutators
 			};
 			ConfigEntry<bool> configEntry = Config.Bind("General", "Enabled", defaultValue: true, "Enable Dark Fog and Icarus progression. Existing supply pods can still be opened while disabled.");
 			ConfigEntry<bool> configEntry2 = Config.Bind("Draft", "AllowDraftP06", defaultValue: false, "Include the provisional P06 rotation/orbit modifier in Icarus rewards.");
-			if (!ValidateGame())
+			ConfigEntry<string> configEntry3 = Config.Bind("Dev", "ForceFactors", defaultValue: "", "Debug only: extra factor ids to install at startup regardless of progression (comma separated, e.g. C12,C14). Leave empty for normal play.");
+			ConfigEntry<bool> configEntry4 = Config.Bind("Dev", "SkipVersionCheck", defaultValue: false, "Debug only: load even when the game assembly hash does not match the supported version. Use at your own risk.");
+			if (!ValidateGame() && !configEntry4.Value)
 			{
 				return;
 			}
@@ -70,12 +79,18 @@ namespace DSPMutators
 			if (flag && (value.Metadata.Version.Major != 3 || value.Metadata.Version.Minor != 2 || value.Metadata.Version.Build != 4))
 			{
 				Warn("创世之书版本需要 3.2.4，已跳过突变因子。");
-				return;
+				if (!configEntry4.Value)
+				{
+					return;
+				}
 			}
 			if (!flag && Enum.IsDefined(typeof(EVeinType), "Aluminum"))
 			{
 				Warn("创世之书预加载已生效，但主插件未就绪，已跳过突变因子。");
-				return;
+				if (!configEntry4.Value)
+				{
+					return;
+				}
 			}
 			Report(flag ? "环境：创世之书 3.2.4（可选兼容）" : "环境：原版 DSP");
 			lifecycle = new Harmony("dot.dsp.mutators.lifecycle");
@@ -92,6 +107,23 @@ namespace DSPMutators
 				ui = new ProgressionUi();
 				GameMain.onGameEnded += ReleaseWorld;
 				Report("黑雾词条按等级解锁。伊卡洛斯每 3 级获得一次词条选择。");
+				string forceText = configEntry3.Value;
+				if (!string.IsNullOrEmpty(forceText))
+				{
+					foreach (string raw in forceText.Split(new char[1] { ',' }, StringSplitOptions.RemoveEmptyEntries))
+					{
+						Catalog.Factor factor = Catalog.Find(raw.Trim());
+						if (factor == null)
+						{
+							Warn("调试强制挂载：未找到词条 " + raw.Trim());
+							continue;
+						}
+						if (ApplyFactor(factor))
+						{
+							Report("调试强制挂载 " + factor.Id + " " + factor.Name);
+						}
+					}
+				}
 			}
 			catch (Exception data)
 			{
@@ -191,11 +223,12 @@ namespace DSPMutators
 			{
 				using SHA256 sHA = SHA256.Create();
 				using FileStream inputStream = File.OpenRead(Path.Combine(Paths.ManagedPath, "Assembly-CSharp.dll"));
-				if (BitConverter.ToString(sHA.ComputeHash(inputStream)).Replace("-", "").ToLowerInvariant() == "ef314425dade51f529f184f07be136cd3c2660a6a81515603c7226fbe7ab1d8c")
+				string text = BitConverter.ToString(sHA.ComputeHash(inputStream)).Replace("-", "").ToLowerInvariant();
+				if (Array.IndexOf(SupportedGameHashes, text) >= 0)
 				{
 					return true;
 				}
-				Warn("游戏程序集不匹配 0.10.35.29151，已跳过突变因子。");
+				Warn("游戏程序集不匹配 0.10.35.29151，已跳过突变因子。实际 SHA256=" + text + "（可在 Dev/SkipVersionCheck 下强制加载用于调试）");
 			}
 			catch (Exception ex)
 			{
