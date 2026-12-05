@@ -414,5 +414,270 @@ namespace DSPMutators
 			}
 		}
 
+		// ===== C14 焦土政策 =====
+		// 黑雾被击毁后在地面留下 6 米火场，持续 10 秒；建筑与机甲每秒损失 2% 最大生命，不叠加。
+		// 触发用与 C06 相同的死亡入口（KillEnemyFinally），伤害在主线程每秒结算一次。
+		private struct Scorch
+		{
+			internal GameData game;
+
+			internal PlanetFactory factory;
+
+			internal Vector3 local;
+
+			internal long expires;
+		}
+
+		private static readonly ConcurrentQueue<Scorch> Scorches = new ConcurrentQueue<Scorch>();
+
+		private static readonly List<Scorch> ActiveScorches = new List<Scorch>();
+
+		private static long nextScorchTick;
+
+		private static void InstallScorch(Harmony h)
+		{
+			Prefix(h, typeof(PlanetFactory), "KillEnemyFinally", "QueueScorch", typeof(int), typeof(CombatStat).MakeByRefType());
+			Postfix(h, typeof(GameLogic), "LogicFrame", "ApplyScorch");
+		}
+
+		private static void QueueScorch(PlanetFactory __instance, int enemyId, ref CombatStat combatStat)
+		{
+			if (enemyId <= 0 || enemyId >= __instance.enemyPool.Length)
+			{
+				return;
+			}
+			ref EnemyData reference = ref __instance.enemyPool[enemyId];
+			if (reference.id == enemyId && reference.unitId > 0)
+			{
+				Scorches.Enqueue(new Scorch
+				{
+					game = __instance.gameData,
+					factory = __instance,
+					local = reference.pos,
+					expires = GameMain.gameTick + 600L
+				});
+			}
+		}
+
+		private static void ApplyScorch()
+		{
+			GameData data = GameMain.data;
+			if (data == null || DSPGame.IsMenuDemo || GameMain.isPaused)
+			{
+				return;
+			}
+			Scorch zone;
+			while (Scorches.TryDequeue(out zone))
+			{
+				if (zone.game != data)
+				{
+					continue;
+				}
+				bool merged = false;
+				for (int i = 0; i < ActiveScorches.Count; i++)
+				{
+					Scorch other = ActiveScorches[i];
+					if (other.factory == zone.factory && (other.local - zone.local).sqrMagnitude <= 1f)
+					{
+						other.expires = Math.Max(other.expires, zone.expires);
+						ActiveScorches[i] = other;
+						merged = true;
+						break;
+					}
+				}
+				if (!merged)
+				{
+					ActiveScorches.Add(zone);
+				}
+			}
+			long tick = GameMain.gameTick;
+			for (int j = ActiveScorches.Count - 1; j >= 0; j--)
+			{
+				if (tick >= ActiveScorches[j].expires || ActiveScorches[j].game != data)
+				{
+					ActiveScorches.RemoveAt(j);
+				}
+			}
+			if (tick < nextScorchTick)
+			{
+				return;
+			}
+			nextScorchTick = tick + 60L;
+			Player player = data.mainPlayer;
+			int[] entities = null;
+			for (int k = 0; k < ActiveScorches.Count; k++)
+			{
+				Scorch scorch = ActiveScorches[k];
+				PlanetFactory factory = scorch.factory;
+				if (factory == null || factory.planet == null)
+				{
+					continue;
+				}
+				int count = 1;
+				int cursor;
+				do
+				{
+					cursor = count;
+					int num = factory.GetEntitiesInArea(scorch.local, 6f, ref entities, ref count, false);
+					for (int m = 0; m < num; m++)
+					{
+						int num2 = entities[m];
+						if (num2 > 0 && num2 < factory.entityPool.Length && factory.entityPool[num2].id == num2)
+						{
+							Vector3 vector = factory.entityPool[num2].pos - scorch.local;
+							if (vector.sqrMagnitude <= 36f)
+							{
+								int damage = Math.Max(1, SkillSystem.HpMaxByModelIndex[factory.entityPool[num2].modelIndex] * 2 / 100);
+								DamageBuilding(factory, num2, damage);
+							}
+						}
+					}
+				}
+				while (count > cursor && count < factory.entityCursor);
+				if (player != null && player.factory == factory && player.isAlive)
+				{
+					Vector3 vector2 = player.position - scorch.local;
+					if (vector2.sqrMagnitude <= 36f)
+					{
+						player.mecha.TakeDamage(Math.Max(1, player.mecha.hpMax * 2 / 100));
+					}
+				}
+			}
+		}
+
+		// ===== C12 殉爆协议 =====
+		// 黑雾基地被摧毁时核爆：3 秒预警后 30 米内建筑受到 2000 伤害。
+		// 触发点选在 KillEnemyFinally 前缀：它拿到的 enemyId 若正是某个基地的本体
+		// （dfGBaseId 指向的基地，且该基地记录的 enemyId 与之一致），说明基地被打掉了。
+		// 这里不依赖 NotifyBaseKilled（它由 KillEnemyFinally 内部调用，时序上更靠后）。
+		// 中继站（太空侧 dfRelayId）不产生地面建筑伤害，本轮不接入，见 DEVLOG 待办。
+		private struct Nuke
+		{
+			internal GameData game;
+
+			internal PlanetFactory factory;
+
+			internal Vector3 local;
+
+			internal long at;
+		}
+
+		private static readonly ConcurrentQueue<Nuke> Nukes = new ConcurrentQueue<Nuke>();
+
+		private static readonly List<Nuke> PendingNukes = new List<Nuke>();
+
+		private static readonly ConditionalWeakTable<EnemyDFGroundSystem, HashSet<int>> NukedBases = new ConditionalWeakTable<EnemyDFGroundSystem, HashSet<int>>();
+
+		private static void InstallBaseNuke(Harmony h)
+		{
+			Prefix(h, typeof(PlanetFactory), "KillEnemyFinally", "QueueBaseNuke", typeof(int), typeof(CombatStat).MakeByRefType());
+			Postfix(h, typeof(GameLogic), "LogicFrame", "ApplyNukes");
+		}
+
+		private static void QueueBaseNuke(PlanetFactory __instance, int enemyId, ref CombatStat combatStat)
+		{
+			if (enemyId <= 0 || enemyId >= __instance.enemyPool.Length)
+			{
+				return;
+			}
+			ref EnemyData reference = ref __instance.enemyPool[enemyId];
+			if (reference.id != enemyId || reference.dfGBaseId <= 0)
+			{
+				return;
+			}
+			EnemyDFGroundSystem system = __instance.enemySystem;
+			if (system == null || system.bases == null || system.bases.buffer == null)
+			{
+				return;
+			}
+			int baseId = reference.dfGBaseId;
+			if (baseId >= system.bases.buffer.Length)
+			{
+				return;
+			}
+			DFGBaseComponent component = system.bases.buffer[baseId];
+			if (component == null || component.id != baseId || component.enemyId != enemyId)
+			{
+				return;
+			}
+			HashSet<int> seen = NukedBases.GetOrCreateValue(system);
+			bool added;
+			lock (seen)
+			{
+				added = seen.Add(baseId);
+			}
+			if (!added)
+			{
+				return;
+			}
+			Vector3 site = reference.pos;
+			Nukes.Enqueue(new Nuke
+			{
+				game = __instance.gameData,
+				factory = __instance,
+				local = site,
+				at = GameMain.gameTick + 180L
+			});
+			UIRealtimeTip.Popup("殉爆协议：黑雾基地即将核爆，请远离 30 米。", site, true, 0);
+		}
+
+		private static void ApplyNukes()
+		{
+			GameData data = GameMain.data;
+			if (data == null || DSPGame.IsMenuDemo || GameMain.isPaused)
+			{
+				return;
+			}
+			Nuke nuke;
+			while (Nukes.TryDequeue(out nuke))
+			{
+				if (nuke.game == data)
+				{
+					PendingNukes.Add(nuke);
+				}
+			}
+			long tick = GameMain.gameTick;
+			int[] entities = null;
+			for (int i = PendingNukes.Count - 1; i >= 0; i--)
+			{
+				Nuke item = PendingNukes[i];
+				if (item.game != data)
+				{
+					PendingNukes.RemoveAt(i);
+					continue;
+				}
+				if (tick < item.at)
+				{
+					continue;
+				}
+				PendingNukes.RemoveAt(i);
+				PlanetFactory factory = item.factory;
+				if (factory == null)
+				{
+					continue;
+				}
+				int count = 1;
+				int cursor;
+				do
+				{
+					cursor = count;
+					int num = factory.GetEntitiesInArea(item.local, 30f, ref entities, ref count, false);
+					for (int j = 0; j < num; j++)
+					{
+						int num2 = entities[j];
+						if (num2 > 0 && num2 < factory.entityPool.Length && factory.entityPool[num2].id == num2)
+						{
+							Vector3 vector = factory.entityPool[num2].pos - item.local;
+							if (vector.sqrMagnitude <= 900f)
+							{
+								DamageBuilding(factory, num2, 2000);
+							}
+						}
+					}
+				}
+				while (count > cursor && count < factory.entityCursor);
+			}
+		}
+
 	}
 }

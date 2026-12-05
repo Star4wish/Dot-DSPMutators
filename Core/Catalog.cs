@@ -44,14 +44,16 @@ namespace DSPMutators
 			}
 		}
 
-		internal static readonly Factor[] Fog = new Factor[6]
+		internal static readonly Factor[] Fog = new Factor[8]
 		{
 			new Factor("C15", "移速 +50%，攻击间隔缩短 20%，新进入战斗的单位生命 -20%。", 1),
 			new Factor("C06", "单位被击毁后在 2 米内自爆，伤害为最大生命的 30%。", 5),
 			new Factor("C10", "黑雾武器射程 +50%，索敌距离 +100%。", 5),
 			new Factor("C04", "首次非致命受伤获得 5 秒护盾，吸收 100 + 等级 × 50 的伤害。", 10),
 			new Factor("C19", "隐藏原版黑雾威胁和袭击方向提示。", 10),
-			new Factor("R03", "黑雾威胁增量与进化经验 ×3。", 15)
+			new Factor("R03", "黑雾威胁增量与进化经验 ×3。", 15),
+			new Factor("C14", "黑雾被击毁后地面燃烧 10 秒（6 米），建筑与机甲每秒损失 2% 最大生命，不叠加。", 2),
+			new Factor("C12", "黑雾基地被摧毁时核爆：3 秒预警后 30 米内建筑受到 2000 伤害。", 8)
 		};
 
 		internal static readonly Factor[] Icarus = new Factor[12]

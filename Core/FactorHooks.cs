@@ -79,7 +79,9 @@ namespace DSPMutators
 			["P07"] = InstallFlare,
 			["R03"] = InstallCountdown,
 			["R05"] = InstallSupply,
-			["C19"] = InstallUnseen
+			["C19"] = InstallUnseen,
+			["C12"] = InstallBaseNuke,
+			["C14"] = InstallScorch
 		};
 
 		private static readonly Type Self = typeof(FactorHooks);
