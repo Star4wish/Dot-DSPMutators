@@ -170,5 +170,151 @@ namespace DSPMutators
 			}
 		}
 
+		// ===== P04 天基轰击 =====
+		// 每 80 秒一次齐射：3 轮 × 3 发，落点围绕机甲 8–22 米，5 米内建筑受伤，15 秒预警。
+		// 行星护盾（PlanetATField）有能量时优先由护盾承伤。
+		// 简化说明：机甲不在行星上时本轮不生成打击（设计原文是「全球随机」），见 DEVLOG。
+		private struct OrbitalStrike
+		{
+			internal GameData game;
+
+			internal PlanetFactory factory;
+
+			internal Vector3 local;
+
+			internal long at;
+
+			internal int damage;
+		}
+
+		private const long BarragePeriod = 4800L;
+
+		private const long BarrageWarningTicks = 900L;
+
+		private const int BarrageRounds = 3;
+
+		private const int BarrageShells = 3;
+
+		private const int BarrageBuildingDamage = 1500;
+
+		private const int BarrageMechaDamage = 150;
+
+		private static readonly List<OrbitalStrike> PendingStrikes = new List<OrbitalStrike>();
+
+		private static long nextBarrageTick;
+
+		private static void InstallOrbitalBarrage(Harmony h)
+		{
+			Postfix(h, typeof(GameLogic), "LogicFrame", "ApplyOrbitalBarrage");
+		}
+
+		private static void ApplyOrbitalBarrage()
+		{
+			GameData data = GameMain.data;
+			if (data == null || DSPGame.IsMenuDemo || GameMain.isPaused)
+			{
+				return;
+			}
+			long tick = GameMain.gameTick;
+			if (nextBarrageTick <= 0L)
+			{
+				nextBarrageTick = tick + BarragePeriod;
+			}
+			if (tick >= nextBarrageTick)
+			{
+				nextBarrageTick = tick + BarragePeriod;
+				QueueBarrage(data, tick);
+			}
+			int[] entities = null;
+			for (int i = PendingStrikes.Count - 1; i >= 0; i--)
+			{
+				OrbitalStrike strike = PendingStrikes[i];
+				if (strike.game != data)
+				{
+					PendingStrikes.RemoveAt(i);
+					continue;
+				}
+				if (tick < strike.at)
+				{
+					continue;
+				}
+				PendingStrikes.RemoveAt(i);
+				DetonateStrike(strike, ref entities);
+			}
+		}
+
+		private static void QueueBarrage(GameData data, long tick)
+		{
+			PlanetFactory factory = data.localPlanet?.factory;
+			Player player = data.mainPlayer;
+			if (factory == null || player == null)
+			{
+				return;
+			}
+			System.Random random = new System.Random((int)tick ^ factory.planetId);
+			for (int i = 0; i < BarrageRounds; i++)
+			{
+				for (int j = 0; j < BarrageShells; j++)
+				{
+					double num = random.NextDouble() * Math.PI * 2.0;
+					float num2 = 8f + (float)random.NextDouble() * 14f;
+					Vector3 vector = new Vector3((float)Math.Cos(num) * num2, 0f, (float)Math.Sin(num) * num2);
+					PendingStrikes.Add(new OrbitalStrike
+					{
+						game = data,
+						factory = factory,
+						local = player.position + vector,
+						at = tick + BarrageWarningTicks + i * 120,
+						damage = BarrageBuildingDamage
+					});
+				}
+			}
+			UIRealtimeTip.Popup("天基轰击：15 秒后 9 发轨道打击将落在机甲附近。", true, 0);
+		}
+
+		private static void DetonateStrike(OrbitalStrike strike, ref int[] entities)
+		{
+			PlanetFactory factory = strike.factory;
+			if (factory == null)
+			{
+				return;
+			}
+			PlanetATField planetATField = factory.planetATField;
+			if (planetATField != null && planetATField.energy > 0L)
+			{
+				planetATField.energy = Math.Max(0L, planetATField.energy - strike.damage);
+				return;
+			}
+			int count = 1;
+			int cursor;
+			do
+			{
+				cursor = count;
+				int num = factory.GetEntitiesInArea(strike.local, 5f, ref entities, ref count, false);
+				for (int i = 0; i < num; i++)
+				{
+					int num2 = entities[i];
+					if (num2 > 0 && num2 < factory.entityPool.Length && factory.entityPool[num2].id == num2)
+					{
+						Vector3 vector = factory.entityPool[num2].pos - strike.local;
+						if (vector.sqrMagnitude <= 25f)
+						{
+							DamageBuilding(factory, num2, strike.damage);
+						}
+					}
+				}
+			}
+			while (count > cursor && count < factory.entityCursor);
+			Player mainPlayer = GameMain.data?.mainPlayer;
+			if (mainPlayer != null && mainPlayer.factory == factory && mainPlayer.isAlive)
+			{
+				Vector3 vector2 = mainPlayer.position - strike.local;
+				if (vector2.sqrMagnitude <= 25f)
+				{
+					mainPlayer.mecha.TakeDamage(BarrageMechaDamage);
+				}
+			}
+		}
+
 	}
 }

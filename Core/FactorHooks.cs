@@ -83,7 +83,9 @@ namespace DSPMutators
 			["C12"] = InstallBaseNuke,
 			["C14"] = InstallScorch,
 			["E04"] = InstallVeinTransmute,
-			["L05"] = InstallStorageTax
+			["L05"] = InstallStorageTax,
+			["C09"] = InstallRevive,
+			["P04"] = InstallOrbitalBarrage
 		};
 
 		private static readonly Type Self = typeof(FactorHooks);

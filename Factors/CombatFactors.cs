@@ -679,5 +679,42 @@ namespace DSPMutators
 			}
 		}
 
+		// ===== C09 黑雾复生 =====
+		// 黑雾被击毁时以满血复活一次（每个敌人一次）。
+		// 只对「非基地本体」生效：基地拆除会牵连中继站、废墟与建造队列，强行取消风险太高，见 DEVLOG 偏差说明。
+		// 通过取消 KillEnemyFinally 的死亡处理实现：血量当场回满，敌人留在场上。
+		private static readonly ConditionalWeakTable<PlanetFactory, HashSet<int>> RevivedEnemies = new ConditionalWeakTable<PlanetFactory, HashSet<int>>();
+
+		private static void InstallRevive(Harmony h)
+		{
+			Prefix(h, typeof(PlanetFactory), "KillEnemyFinally", "ReviveOnce", typeof(int), typeof(CombatStat).MakeByRefType());
+		}
+
+		private static bool ReviveOnce(PlanetFactory __instance, int enemyId, ref CombatStat combatStat)
+		{
+			if (enemyId <= 0 || enemyId >= __instance.enemyPool.Length || combatStat.hpMax <= 0)
+			{
+				return true;
+			}
+			ref EnemyData reference = ref __instance.enemyPool[enemyId];
+			if (reference.id != enemyId || reference.dfGBaseId != 0)
+			{
+				return true;
+			}
+			HashSet<int> seen = RevivedEnemies.GetOrCreateValue(__instance);
+			bool added;
+			lock (seen)
+			{
+				added = seen.Add(enemyId);
+			}
+			if (!added)
+			{
+				return true;
+			}
+			combatStat.hp = combatStat.hpMax;
+			UIRealtimeTip.Popup("黑雾复生：一个黑雾单位重新站了起来。", true, 0);
+			return false;
+		}
+
 	}
 }
