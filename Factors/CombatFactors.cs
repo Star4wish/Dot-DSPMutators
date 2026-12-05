@@ -2227,5 +2227,404 @@ namespace DSPMutators
 			return num;
 		}
 
+		// ===== C08 风暴英雄 =====
+		// 每 10 游戏分钟由基地带出 1 个「精英」（最强地面原型，上限 2）：造成伤害 ×3，12 米内友军伤害 ×1.2，自身受伤 ÷1.2。
+		// 被击杀时掉落一个补给舱（用补给舱实体近似「掉落 5 个稀有资源」）。
+		// 已知偏差：文档的「血量 +200%」需要写 CombatStat，本轮无法写入，未实现。
+		private sealed class StormElite
+		{
+			internal PlanetFactory factory;
+
+			internal int enemyId;
+		}
+
+		private static readonly List<StormElite> Elites = new List<StormElite>();
+
+		private static long nextEliteTick;
+
+		private static void InstallStormHero(Harmony h)
+		{
+			Postfix(h, typeof(GameLogic), "LogicFrame", "ApplyStormHero");
+			Prefix(h, typeof(PlanetFactory), "KillEnemyFinally", "OnEliteDeath", typeof(int), typeof(CombatStat).MakeByRefType());
+			Prefix(h, typeof(SkillSystem), "DamageGroundObjectByLocalCaster", "StormLocal", typeof(PlanetFactory), typeof(int), typeof(int), LocalTarget, LocalTarget);
+			Prefix(h, typeof(SkillSystem), "DamageGroundObjectByRemoteCaster", "StormRemote", typeof(PlanetFactory), typeof(int), typeof(int), LocalTarget, Target);
+		}
+
+		private static void ApplyStormHero()
+		{
+			GameData data = GameMain.data;
+			if (data == null || DSPGame.IsMenuDemo || GameMain.isPaused)
+			{
+				return;
+			}
+			long tick = GameMain.gameTick;
+			long num = (long)(36000f * EventScale);
+			if (num < 120L)
+			{
+				num = 120L;
+			}
+			if (nextEliteTick <= 0L)
+			{
+				nextEliteTick = tick + num;
+			}
+			if (tick < nextEliteTick)
+			{
+				return;
+			}
+			nextEliteTick = tick + num;
+			PlanetFactory factory = data.localPlanet?.factory;
+			if (factory == null || Elites.Count >= 2)
+			{
+				return;
+			}
+			int baseId = FirstBaseId(factory);
+			if (baseId <= 0)
+			{
+				return;
+			}
+			System.Random random = new System.Random((int)tick ^ factory.planetId ^ 0x53544F52);
+			Vector3 site = RandomSiteNearBase(factory, baseId, random);
+			if (!TrySnapGround(factory, site, out var site2))
+			{
+				return;
+			}
+			int protoId = PickGroundProto(random, MaxGroundForce() + 1);
+			if (protoId <= 0)
+			{
+				return;
+			}
+			int num2 = 0;
+			try
+			{
+				num2 = factory.CreateEnemyFinal(protoId, baseId, 0, site2, Quaternion.identity, Vector3.zero);
+			}
+			catch (Exception ex)
+			{
+				Plugin.Warn("C08 风暴英雄：生成失败 " + ex.GetType().Name + " " + ex.Message);
+			}
+			if (num2 > 0)
+			{
+				Elites.Add(new StormElite
+				{
+					factory = factory,
+					enemyId = num2
+				});
+				if (LogEvents)
+				{
+					Plugin.Report("C08 风暴英雄：精英已出现（enemyId=" + num2 + "）");
+				}
+				UIRealtimeTip.Popup("风暴英雄：一名精英黑雾单位带着光环出现。", site2, true, 0);
+			}
+		}
+
+		private static void OnEliteDeath(PlanetFactory __instance, int enemyId, ref CombatStat combatStat)
+		{
+			for (int i = Elites.Count - 1; i >= 0; i--)
+			{
+				if (Elites[i].factory == __instance && Elites[i].enemyId == enemyId)
+				{
+					Elites.RemoveAt(i);
+					if (enemyId > 0 && enemyId < __instance.enemyPool.Length)
+					{
+						Vector3 pos = __instance.enemyPool[enemyId].pos;
+						try
+						{
+							System.Random random = new System.Random(enemyId ^ (int)GameMain.gameTick);
+							TryDropCapsule(__instance, pos, false, random);
+						}
+						catch (Exception ex)
+						{
+							Plugin.Warn("C08 风暴英雄：掉落失败 " + ex.GetType().Name + " " + ex.Message);
+						}
+						if (LogEvents)
+						{
+							Plugin.Report("C08 风暴英雄：精英被击杀，掉落补给");
+						}
+					}
+				}
+			}
+		}
+
+		private static void StormLocal(PlanetFactory __instance, ref int damage, ref SkillTargetLocal target, ref SkillTargetLocal caster)
+		{
+			damage = ScaleStorm(__instance, damage, (int)caster.type, caster.id, (int)target.type, target.id);
+		}
+
+		private static void StormRemote(PlanetFactory __instance, ref int damage, ref SkillTargetLocal target, ref SkillTarget caster)
+		{
+			damage = ScaleStorm(__instance, damage, (int)caster.type, caster.id, (int)target.type, target.id);
+		}
+
+		private static int ScaleStorm(PlanetFactory factory, int damage, int casterType, int casterId, int targetType, int targetId)
+		{
+			if (damage <= 0 || factory == null || Elites.Count == 0)
+			{
+				return damage;
+			}
+			Vector3 site = Vector3.zero;
+			bool hasSite = false;
+			for (int i = 0; i < Elites.Count; i++)
+			{
+				StormElite stormElite = Elites[i];
+				if (stormElite.factory != factory || stormElite.enemyId <= 0 || stormElite.enemyId >= factory.enemyPool.Length)
+				{
+					continue;
+				}
+				if (!hasSite)
+				{
+					site = factory.enemyPool[stormElite.enemyId].pos;
+					hasSite = true;
+				}
+				if (casterType == 4 && casterId == stormElite.enemyId)
+				{
+					damage = ScalePositiveInt(damage, 3);
+					break;
+				}
+				if (targetType == 4 && targetId == stormElite.enemyId)
+				{
+					damage = Math.Max(1, damage * 5 / 6);
+					break;
+				}
+			}
+			if (hasSite && casterType == 4 && casterId > 0 && casterId < factory.enemyPool.Length)
+			{
+				Vector3 other = factory.enemyPool[casterId].pos;
+				if ((other - site).sqrMagnitude <= 144f)
+				{
+					damage = Math.Max(1, damage * 6 / 5);
+				}
+			}
+			return damage;
+		}
+
+		// ===== C11 弹幕封锁 =====
+		// 每 30 游戏秒向建筑区派出 2 个自杀单位（上限 8 个在场）；到达目标 6 米内或超时后自爆：
+		// 以自身最大生命值为伤害，打 2 米内的建筑。
+		// 已知偏差：无法禁用它们的武器模组，飞行途中仍会攻击；「飞机」用地面单位原型承载。
+		private struct Kamikaze
+		{
+			internal GameData game;
+
+			internal PlanetFactory factory;
+
+			internal int enemyId;
+
+			internal Vector3 target;
+
+			internal long expire;
+		}
+
+		private static readonly List<Kamikaze> Kamikazes = new List<Kamikaze>();
+
+		private static long nextKamikazeTick;
+
+		private static void InstallKamikaze(Harmony h)
+		{
+			Postfix(h, typeof(GameLogic), "LogicFrame", "ApplyKamikaze");
+		}
+
+		private static void ApplyKamikaze()
+		{
+			GameData data = GameMain.data;
+			if (data == null || DSPGame.IsMenuDemo || GameMain.isPaused)
+			{
+				return;
+			}
+			long tick = GameMain.gameTick;
+			long num = (long)(1800f * EventScale);
+			if (num < 120L)
+			{
+				num = 120L;
+			}
+			if (nextKamikazeTick <= 0L)
+			{
+				nextKamikazeTick = tick + num;
+			}
+			if (tick >= nextKamikazeTick)
+			{
+				nextKamikazeTick = tick + num;
+				if (Kamikazes.Count < 8)
+				{
+					TrySpawnKamikazes(data, tick);
+				}
+			}
+			int[] entities = null;
+			for (int i = Kamikazes.Count - 1; i >= 0; i--)
+			{
+				Kamikaze kamikaze = Kamikazes[i];
+				PlanetFactory factory = kamikaze.factory;
+				if (kamikaze.game != data || factory == null || !IsEnemyAlive(factory, kamikaze.enemyId))
+				{
+					Kamikazes.RemoveAt(i);
+					continue;
+				}
+				Vector3 vector = factory.enemyPool[kamikaze.enemyId].pos;
+				if ((vector - kamikaze.target).sqrMagnitude > 36f && tick < kamikaze.expire)
+				{
+					continue;
+				}
+				Kamikazes.RemoveAt(i);
+				DetonateKamikaze(factory, kamikaze.enemyId, ref entities);
+			}
+		}
+
+		private static void TrySpawnKamikazes(GameData data, long tick)
+		{
+			PlanetFactory factory = data.localPlanet?.factory;
+			if (factory == null)
+			{
+				return;
+			}
+			int baseId = FirstBaseId(factory);
+			if (baseId <= 0)
+			{
+				return;
+			}
+			System.Random random = new System.Random((int)tick ^ factory.planetId ^ 0x4B414D);
+			List<int> list = new List<int>();
+			for (int i = 1; i < factory.entityCursor; i++)
+			{
+				ref EntityData reference = ref factory.entityPool[i];
+				if (reference.id == i && reference.combatStatId > 0 && reference.storageId == 0)
+				{
+					list.Add(i);
+				}
+			}
+			if (LogEvents)
+			{
+				Plugin.Report("C11 弹幕封锁：候选建筑 " + list.Count + " 个，基地 " + baseId);
+			}
+			if (list.Count == 0)
+			{
+				return;
+			}
+			Vector3 target = factory.entityPool[list[random.Next(list.Count)]].pos;
+			for (int j = 0; j < 2; j++)
+			{
+				int protoId = PickGroundProto(random, 0);
+				if (protoId <= 0)
+				{
+					return;
+				}
+				Vector3 site = RandomSiteNearBase(factory, baseId, random);
+				if (!TrySnapGround(factory, site, out var site2))
+				{
+					continue;
+				}
+				int num = 0;
+				try
+				{
+					num = factory.CreateEnemyFinal(protoId, baseId, 0, site2, Quaternion.identity, Vector3.zero);
+				}
+				catch (Exception ex)
+				{
+					Plugin.Warn("C11 弹幕封锁：生成失败 " + ex.GetType().Name + " " + ex.Message);
+				}
+				if (num > 0)
+				{
+					Kamikazes.Add(new Kamikaze
+					{
+						game = data,
+						factory = factory,
+						enemyId = num,
+						target = target,
+						expire = tick + (long)(3600f * EventScale)
+					});
+				}
+			}
+			if (LogEvents)
+			{
+				Plugin.Report("C11 弹幕封锁：派出自杀单位，当前在场 " + Kamikazes.Count);
+			}
+		}
+
+		private static void DetonateKamikaze(PlanetFactory factory, int enemyId, ref int[] entities)
+		{
+			if (enemyId <= 0 || enemyId >= factory.enemyPool.Length)
+			{
+				return;
+			}
+			Vector3 center = factory.enemyPool[enemyId].pos;
+			int damage = Math.Max(1, SkillSystem.HpMaxByModelIndex[factory.enemyPool[enemyId].modelIndex]);
+			int count = 1;
+			int cursor;
+			do
+			{
+				cursor = count;
+				int num = factory.GetEntitiesInArea(center, 2f, ref entities, ref count, false);
+				for (int i = 0; i < num; i++)
+				{
+					int num2 = entities[i];
+					if (num2 > 0 && num2 < factory.entityPool.Length && factory.entityPool[num2].id == num2)
+					{
+						Vector3 vector = factory.entityPool[num2].pos - center;
+						if (vector.sqrMagnitude <= 4f)
+						{
+							DamageBuilding(factory, num2, damage);
+						}
+					}
+				}
+			}
+			while (count > cursor && count < factory.entityCursor);
+			try
+			{
+				factory.RemoveEnemyFinal(enemyId);
+			}
+			catch (Exception ex)
+			{
+				Plugin.Warn("C11 弹幕封锁：自爆回收失败 " + ex.GetType().Name + " " + ex.Message);
+			}
+		}
+
+		// ===== R07 强行征用 =====
+		// 玩家建筑被黑雾摧毁时，所有正在建造的黑雾基地建造进度前推（每座 +600 进度），相当于「立刻补一个建筑」。
+		// 已知偏差：无法精确完成一个建筑，只能加速建造队列。
+		private static void InstallRequisition(Harmony h)
+		{
+			Prefix(h, typeof(PlanetFactory), "KillEntityFinally", "RushBaseBuild", typeof(Player), typeof(int), typeof(CombatStat).MakeByRefType(), typeof(bool));
+		}
+
+		private static void RushBaseBuild(PlanetFactory __instance, int objId)
+		{
+			if (objId <= 0 || objId >= __instance.entityPool.Length || __instance.entityPool[objId].id != objId)
+			{
+				return;
+			}
+			EnemyDFGroundSystem enemySystem = __instance.enemySystem;
+			if (enemySystem == null || enemySystem.bases == null || enemySystem.builders == null)
+			{
+				return;
+			}
+			DFGBaseComponent[] buffer = enemySystem.bases.buffer;
+			if (buffer == null || enemySystem.builders.buffer == null)
+			{
+				return;
+			}
+			int num = 0;
+			for (int i = 1; i < enemySystem.bases.cursor && i < buffer.Length; i++)
+			{
+				DFGBaseComponent dFGBaseComponent = buffer[i];
+				if (dFGBaseComponent == null || dFGBaseComponent.id != i || dFGBaseComponent.builderId <= 0)
+				{
+					continue;
+				}
+				int builderId = dFGBaseComponent.builderId;
+				if (builderId >= enemySystem.builders.cursor)
+				{
+					continue;
+				}
+				ref EnemyBuilderComponent reference = ref enemySystem.builders.buffer[builderId];
+				if (reference.id == builderId && reference.spMax > 0)
+				{
+					reference.sp = Math.Min(reference.spMax, reference.sp + 600);
+					num++;
+				}
+			}
+			if (num > 0 && LogEvents)
+			{
+				Plugin.Report("R07 强行征用：玩家建筑被毁，加速 " + num + " 座基地建造");
+			}
+		}
+
 	}
 }

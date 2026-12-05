@@ -97,6 +97,9 @@ namespace DSPMutators
 			["E02"] = InstallCrystalShield,
 			["C03"] = InstallGrudge,
 			["R06"] = InstallChaos,
+			["C08"] = InstallStormHero,
+			["C11"] = InstallKamikaze,
+			["R07"] = InstallRequisition,
 			["C13"] = InstallCounterfire,
 			["C16"] = InstallEvolution
 		};
