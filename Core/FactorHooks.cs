@@ -96,7 +96,9 @@ namespace DSPMutators
 			["C17"] = InstallReviver,
 			["E02"] = InstallCrystalShield,
 			["C03"] = InstallGrudge,
-			["R06"] = InstallChaos
+			["R06"] = InstallChaos,
+			["C13"] = InstallCounterfire,
+			["C16"] = InstallEvolution
 		};
 
 		private static readonly Type Self = typeof(FactorHooks);

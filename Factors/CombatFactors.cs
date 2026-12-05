@@ -2006,5 +2006,226 @@ namespace DSPMutators
 			}
 		}
 
+		// ===== C13 结构反击 =====
+		// 黑雾建筑被攻击时，在它旁边临时生成一个黑雾炮塔，持续 15 秒（同一建筑 15 秒内最多触发一次）。
+		private sealed class TempTurret
+		{
+			internal PlanetFactory factory;
+
+			internal int enemyId;
+
+			internal long expires;
+		}
+
+		private static readonly List<TempTurret> TempTurrets = new List<TempTurret>();
+
+		private static readonly ConditionalWeakTable<PlanetFactory, Dictionary<int, long>> TurretCooldown = new ConditionalWeakTable<PlanetFactory, Dictionary<int, long>>();
+
+		private const long TurretLifetimeTicks = 900L;
+
+		private static void InstallCounterfire(Harmony h)
+		{
+			Prefix(h, typeof(SkillSystem), "DamageGroundObjectByLocalCaster", "CounterfireLocal", typeof(PlanetFactory), typeof(int), typeof(int), LocalTarget, LocalTarget);
+			Prefix(h, typeof(SkillSystem), "DamageGroundObjectByRemoteCaster", "CounterfireRemote", typeof(PlanetFactory), typeof(int), typeof(int), LocalTarget, Target);
+			Postfix(h, typeof(GameLogic), "LogicFrame", "ExpireTurrets");
+		}
+
+		private static void CounterfireLocal(PlanetFactory __instance, ref SkillTargetLocal target)
+		{
+			TryCounterfire(__instance, (int)target.type, target.id);
+		}
+
+		private static void CounterfireRemote(PlanetFactory __instance, ref SkillTargetLocal target)
+		{
+			TryCounterfire(__instance, (int)target.type, target.id);
+		}
+
+		private static void TryCounterfire(PlanetFactory factory, int targetType, int targetId)
+		{
+			if (factory == null || targetType != 4 || targetId <= 0 || targetId >= factory.enemyPool.Length)
+			{
+				return;
+			}
+			ref EnemyData reference = ref factory.enemyPool[targetId];
+			if (reference.id != targetId)
+			{
+				return;
+			}
+			EnemyProto enemyProto = ((ProtoSet<EnemyProto>)(object)LDB.enemies).Select(reference.protoId);
+			if (enemyProto == null || enemyProto.IsSpace || !enemyProto.IsBuilding)
+			{
+				return;
+			}
+			long gameTick = GameMain.gameTick;
+			Dictionary<int, long> orCreateValue = TurretCooldown.GetOrCreateValue(factory);
+			long num;
+			if (orCreateValue.TryGetValue(targetId, out num) && num > gameTick)
+			{
+				return;
+			}
+			orCreateValue[targetId] = gameTick + TurretLifetimeTicks;
+			int protoId = PickGroundTurretProto(enemyProto);
+			if (protoId <= 0)
+			{
+				return;
+			}
+			int num2 = reference.owner;
+			if (num2 <= 0)
+			{
+				return;
+			}
+			Vector3 site = reference.pos;
+			int num3 = 0;
+			try
+			{
+				num3 = factory.CreateEnemyFinal(protoId, num2, 0, site, Quaternion.identity, Vector3.zero);
+			}
+			catch (Exception ex)
+			{
+				Plugin.Warn("C13 结构反击：临时炮塔生成失败 " + ex.GetType().Name + " " + ex.Message);
+			}
+			if (num3 > 0)
+			{
+				TempTurrets.Add(new TempTurret
+				{
+					factory = factory,
+					enemyId = num3,
+					expires = gameTick + TurretLifetimeTicks
+				});
+				if (LogEvents)
+				{
+					Plugin.Report("C13 结构反击：黑雾建筑召唤临时炮塔");
+				}
+			}
+		}
+
+		private static int PickGroundTurretProto(EnemyProto ignore)
+		{
+			EnemyProto[] dataArray = ((ProtoSet<EnemyProto>)(object)LDB.enemies).dataArray;
+			for (int i = 0; i < dataArray.Length; i++)
+			{
+				EnemyProto enemyProto = dataArray[i];
+				if (enemyProto != null && !enemyProto.IsSpace && enemyProto.prefabDesc != null && enemyProto.prefabDesc.isDFGroundTurret && enemyProto.ModelIndex > 0)
+				{
+					return enemyProto.ID;
+				}
+			}
+			return 0;
+		}
+
+		private static void ExpireTurrets()
+		{
+			if (GameMain.data == null)
+			{
+				return;
+			}
+			long gameTick = GameMain.gameTick;
+			for (int i = TempTurrets.Count - 1; i >= 0; i--)
+			{
+				TempTurret tempTurret = TempTurrets[i];
+				if (gameTick < tempTurret.expires && IsEnemyAlive(tempTurret.factory, tempTurret.enemyId))
+				{
+					continue;
+				}
+				TempTurrets.RemoveAt(i);
+				if (tempTurret.factory != null && IsEnemyAlive(tempTurret.factory, tempTurret.enemyId))
+				{
+					try
+					{
+						tempTurret.factory.RemoveEnemyFinal(tempTurret.enemyId);
+					}
+					catch (Exception ex)
+					{
+						Plugin.Warn("C13 结构反击：临时炮塔回收失败 " + ex.GetType().Name + " " + ex.Message);
+					}
+				}
+			}
+		}
+
+		// ===== C16 黑雾进化 =====
+		// 黑雾单位造成伤害时有 10% 概率「进化」：把原型换成 ForceID 更高一档的地面单位（显示模型可能不刷新，属已知偏差）。
+		private static void InstallEvolution(Harmony h)
+		{
+			Prefix(h, typeof(SkillSystem), "DamageGroundObjectByLocalCaster", "EvolveLocal", typeof(PlanetFactory), typeof(int), typeof(int), LocalTarget, LocalTarget);
+			Prefix(h, typeof(SkillSystem), "DamageGroundObjectByRemoteCaster", "EvolveRemote", typeof(PlanetFactory), typeof(int), typeof(int), LocalTarget, Target);
+		}
+
+		private static void EvolveLocal(PlanetFactory __instance, ref SkillTargetLocal caster)
+		{
+			TryEvolve(__instance, (int)caster.type, caster.id);
+		}
+
+		private static void EvolveRemote(PlanetFactory __instance, ref SkillTarget caster)
+		{
+			TryEvolve(__instance, (int)caster.type, caster.id);
+		}
+
+		private static void TryEvolve(PlanetFactory factory, int casterType, int casterId)
+		{
+			if (factory == null || casterType != 4 || casterId <= 0 || casterId >= factory.enemyPool.Length)
+			{
+				return;
+			}
+			long gameTick = GameMain.gameTick;
+			if ((casterId * 2654435761u + (uint)gameTick) % 100u >= 10u)
+			{
+				return;
+			}
+			ref EnemyData reference = ref factory.enemyPool[casterId];
+			if (reference.id != casterId || reference.unitId <= 0)
+			{
+				return;
+			}
+			EnemyProto enemyProto = ((ProtoSet<EnemyProto>)(object)LDB.enemies).Select(reference.protoId);
+			if (enemyProto == null || enemyProto.IsSpace || enemyProto.IsBuilding)
+			{
+				return;
+			}
+			int next = FindNextGroundProto(enemyProto.ForceID);
+			if (next <= 0)
+			{
+				return;
+			}
+			EnemyProto enemyProto2 = ((ProtoSet<EnemyProto>)(object)LDB.enemies).Select(next);
+			if (enemyProto2 == null)
+			{
+				return;
+			}
+			reference.protoId = (short)next;
+			reference.modelIndex = (short)enemyProto2.ModelIndex;
+			try
+			{
+				factory.enemySystem.SetupReferenceOnEnemyCreate(casterId);
+			}
+			catch (Exception ex)
+			{
+				if (LogEvents)
+				{
+					Plugin.Report("C16 黑雾进化：刷新组件失败（已忽略）" + ex.GetType().Name);
+				}
+			}
+			if (LogEvents)
+			{
+				Plugin.Report("C16 黑雾进化：" + enemyProto.ForceID + " → " + enemyProto2.ForceID);
+			}
+		}
+
+		private static int FindNextGroundProto(int force)
+		{
+			EnemyProto[] dataArray = ((ProtoSet<EnemyProto>)(object)LDB.enemies).dataArray;
+			int num = 0;
+			int force2 = int.MaxValue;
+			for (int i = 0; i < dataArray.Length; i++)
+			{
+				EnemyProto enemyProto = dataArray[i];
+				if (enemyProto != null && !enemyProto.IsSpace && !enemyProto.IsBuilding && enemyProto.ModelIndex > 0 && enemyProto.ForceID > force && enemyProto.ForceID < force2)
+				{
+					force2 = enemyProto.ForceID;
+					num = enemyProto.ID;
+				}
+			}
+			return num;
+		}
+
 	}
 }

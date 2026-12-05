@@ -44,7 +44,7 @@ namespace DSPMutators
 			}
 		}
 
-		internal static readonly Factor[] Fog = new Factor[17]
+		internal static readonly Factor[] Fog = new Factor[19]
 		{
 			new Factor("C15", "移速 +50%，攻击间隔缩短 20%，新进入战斗的单位生命 -20%。", 1),
 			new Factor("C06", "单位被击毁后在 2 米内自爆，伤害为最大生命的 30%。", 5),
@@ -62,7 +62,9 @@ namespace DSPMutators
 			new Factor("C17", "每 55 秒生成 1 个复生者（上限 3），复生者每 55 秒复活 30 米内最近的黑雾尸体。", 40),
 			new Factor("C18", "每 8 游戏分钟生成 1–2 个裂隙（上限 4），裂隙每 30 秒在周围刷 2 个黑雾单位，摧毁后停止。", 45),
 			new Factor("E02", "每 1 游戏分钟一处有矿机的矿簇出现护盾核心，核心存活期间该矿簇采集 -90%，击毁核心即恢复。", 50),
-			new Factor("C03", "黑雾单位死亡时，12 米内其他黑雾叠 1 层（最多 10 层，20 秒不刷新清零）：伤害 +10%/层、受伤 -1/1.1。", 55)
+			new Factor("C03", "黑雾单位死亡时，12 米内其他黑雾叠 1 层（最多 10 层，20 秒不刷新清零）：伤害 +10%/层、受伤 -1/1.1。", 55),
+			new Factor("C13", "黑雾建筑被攻击时，在旁临时生成一个黑雾炮塔，持续 15 秒（同一建筑 15 秒一次）。", 60),
+			new Factor("C16", "黑雾单位造成伤害时有 10% 概率进化为更强原型。", 65)
 		};
 
 		internal static readonly Factor[] Icarus = new Factor[18]
