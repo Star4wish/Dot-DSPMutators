@@ -120,5 +120,126 @@ namespace DSPMutators
 			return ScalePositiveInt(amount, 3);
 		}
 
+		// ===== R04 黑雾馈赠 =====
+		// 每 5 游戏分钟在机甲附近投放 1 个黑雾货舱（复用补给舱实体，右键即可领取）。
+		// 30 秒内没被拾取则被黑雾吸收：货舱消失，所有存活巢穴的威胁值 +20%。
+		private struct GiftDrop
+		{
+			internal GameData game;
+
+			internal PlanetFactory factory;
+
+			internal int vegeId;
+
+			internal long expires;
+		}
+
+		private static readonly List<GiftDrop> Gifts = new List<GiftDrop>();
+
+		private static long nextGiftTick;
+
+		private static void InstallGift(Harmony h)
+		{
+			Postfix(h, typeof(GameLogic), "LogicFrame", "ApplyGift");
+		}
+
+		private static void ApplyGift()
+		{
+			GameData data = GameMain.data;
+			if (data == null || DSPGame.IsMenuDemo || GameMain.isPaused)
+			{
+				return;
+			}
+			long tick = GameMain.gameTick;
+			long num = (long)(18000f * EventScale);
+			if (num < 60L)
+			{
+				num = 60L;
+			}
+			if (nextGiftTick <= 0L)
+			{
+				nextGiftTick = tick + num;
+			}
+			if (tick >= nextGiftTick)
+			{
+				nextGiftTick = tick + num;
+				TryDropGift(data, tick);
+			}
+			for (int i = Gifts.Count - 1; i >= 0; i--)
+			{
+				GiftDrop gift = Gifts[i];
+				if (gift.game != data)
+				{
+					Gifts.RemoveAt(i);
+					continue;
+				}
+				if (tick < gift.expires)
+				{
+					continue;
+				}
+				Gifts.RemoveAt(i);
+				PlanetFactory factory = gift.factory;
+				if (factory == null || factory.vegePool == null)
+				{
+					continue;
+				}
+				if (gift.vegeId > 0 && gift.vegeId < factory.vegePool.Length && factory.vegePool[gift.vegeId].id == gift.vegeId)
+				{
+					factory.RemoveVegeWithComponents(gift.vegeId);
+					AbsorbGift(data);
+					if (LogEvents)
+					{
+						Plugin.Report("R04 黑雾馈赠：货舱超时未拾取，已被黑雾吸收（威胁 +20%）");
+					}
+					UIRealtimeTip.Popup("黑雾馈赠：货舱未及时拾取，已被黑雾吸收，威胁上升。", true, 0);
+				}
+			}
+		}
+
+		private static void TryDropGift(GameData data, long tick)
+		{
+			Player mainPlayer = data.mainPlayer;
+			PlanetFactory factory = data.localPlanet?.factory;
+			if (mainPlayer == null || factory == null || !mainPlayer.isAlive || mainPlayer.sailing)
+			{
+				return;
+			}
+			System.Random random = new System.Random((int)tick ^ factory.planetId ^ 0x47494646);
+			int num = TryDropCapsule(factory, mainPlayer.position, false, random);
+			if (num <= 0)
+			{
+				return;
+			}
+			Gifts.Add(new GiftDrop
+			{
+				game = data,
+				factory = factory,
+				vegeId = num,
+				expires = tick + (long)(1800f * EventScale)
+			});
+			if (LogEvents)
+			{
+				Plugin.Report("R04 黑雾馈赠：货舱已投放（30 秒内拾取）");
+			}
+			UIRealtimeTip.Popup("黑雾馈赠：货舱已落地，30 秒内右键拾取。", factory.vegePool[num].pos, true, 0);
+		}
+
+		private static void AbsorbGift(GameData data)
+		{
+			EnemyDFHiveSystem[] array = data.spaceSector?.dfHivesByAstro;
+			if (array == null)
+			{
+				return;
+			}
+			for (int i = 0; i < array.Length; i++)
+			{
+				EnemyDFHiveSystem enemyDFHiveSystem = array[i];
+				if (enemyDFHiveSystem != null && enemyDFHiveSystem.isAlive)
+				{
+					enemyDFHiveSystem.evolve.threat += Math.Max(1, enemyDFHiveSystem.evolve.threat / 5);
+				}
+			}
+		}
+
 	}
 }

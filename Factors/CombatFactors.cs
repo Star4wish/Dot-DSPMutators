@@ -1175,5 +1175,85 @@ namespace DSPMutators
 			}
 		}
 
+		// ===== C07 适应装甲 =====
+		// 顶级（地面黑雾里 ForceID 最高一档）单位受伤时，若 12 米内还有其他非精英单位，本次伤害只吃 10%。
+		// 「精英」没有现成标记，这里按 ForceID 顶端一档定义；非精英当肉盾的设计由此成立。
+		private const float AdaptiveRadiusSqr = 144f;
+
+		private static int maxGroundForce = -1;
+
+		private static void InstallAdaptiveArmor(Harmony h)
+		{
+			Prefix(h, typeof(SkillSystem), "DamageGroundObjectByLocalCaster", "AdaptiveLocal", typeof(PlanetFactory), typeof(int), typeof(int), LocalTarget, LocalTarget);
+			Prefix(h, typeof(SkillSystem), "DamageGroundObjectByRemoteCaster", "AdaptiveRemote", typeof(PlanetFactory), typeof(int), typeof(int), LocalTarget, Target);
+		}
+
+		private static void AdaptiveLocal(PlanetFactory __instance, ref int damage, ref SkillTargetLocal target)
+		{
+			damage = AbsorbElite(__instance, damage, (int)target.type, target.id);
+		}
+
+		private static void AdaptiveRemote(PlanetFactory __instance, ref int damage, ref SkillTargetLocal target)
+		{
+			damage = AbsorbElite(__instance, damage, (int)target.type, target.id);
+		}
+
+		private static int AbsorbElite(PlanetFactory factory, int damage, int targetType, int targetId)
+		{
+			if (damage <= 0 || targetType != 4 || factory == null || targetId <= 0 || targetId >= factory.enemyPool.Length)
+			{
+				return damage;
+			}
+			ref EnemyData reference = ref factory.enemyPool[targetId];
+			if (reference.id != targetId || reference.unitId <= 0)
+			{
+				return damage;
+			}
+			EnemyProto enemyProto = ((ProtoSet<EnemyProto>)(object)LDB.enemies).Select(reference.protoId);
+			if (enemyProto == null || enemyProto.IsSpace || enemyProto.ForceID < MaxGroundForce())
+			{
+				return damage;
+			}
+			Vector3 site = reference.pos;
+			for (int i = 1; i < factory.enemyCursor && i < factory.enemyPool.Length; i++)
+			{
+				ref EnemyData reference2 = ref factory.enemyPool[i];
+				if (reference2.id != i || i == targetId || reference2.unitId <= 0)
+				{
+					continue;
+				}
+				Vector3 other = reference2.pos;
+				if ((other - site).sqrMagnitude > AdaptiveRadiusSqr)
+				{
+					continue;
+				}
+				EnemyProto enemyProto2 = ((ProtoSet<EnemyProto>)(object)LDB.enemies).Select(reference2.protoId);
+				if (enemyProto2 != null && !enemyProto2.IsSpace && enemyProto2.ForceID < MaxGroundForce())
+				{
+					return Math.Max(1, damage / 10);
+				}
+			}
+			return damage;
+		}
+
+		private static int MaxGroundForce()
+		{
+			if (maxGroundForce >= 0)
+			{
+				return maxGroundForce;
+			}
+			maxGroundForce = 0;
+			EnemyProto[] dataArray = ((ProtoSet<EnemyProto>)(object)LDB.enemies).dataArray;
+			for (int i = 0; i < dataArray.Length; i++)
+			{
+				EnemyProto enemyProto = dataArray[i];
+				if (enemyProto != null && !enemyProto.IsSpace && !enemyProto.IsBuilding && enemyProto.ForceID > maxGroundForce)
+				{
+					maxGroundForce = enemyProto.ForceID;
+				}
+			}
+			return maxGroundForce;
+		}
+
 	}
 }
